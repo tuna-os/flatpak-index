@@ -98,5 +98,25 @@ class PublishTemplateTests(unittest.TestCase):
                 self.assertNotIn("${{", step.split("run: |", 1)[1])
 
 
+class NoCatalogCopyTests(unittest.TestCase):
+    """The README says this repository keeps no copy of the catalog.
+
+    Flatpak reads an ``oci+https`` remote from ``index/static`` below the
+    remote's URL. Until #224 the root ``tuna-os.flatpakrepo`` named this
+    repository's own GitHub Pages site as that URL, and a Pages branch build
+    publishes the committed tree as it is. A machine that added the remote
+    from that file still asks the site for ``index/static``, so a file at that
+    path is a second catalog for it: one that no production check reads.
+    """
+
+    def test_no_index_directory_is_in_the_tree(self):
+        self.assertFalse(
+            (ROOT / "index").exists(),
+            "index/ is back in the tree. The catalog lives in tuna-os/docs "
+            "(README, Catalog ownership); delete this copy. Pass --index-file "
+            "to scripts/update-index.py to write a scratch index elsewhere.",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
