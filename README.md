@@ -238,14 +238,14 @@ commit, so there is no copy to keep in step. Pin it to a full commit SHA. The
 action only updates the local index file. Registry login, upload and the index
 commit stay in your workflow, with your credentials.
 
-An authorized maintainer cuts a release by pushing a tag named
+An authorized maintainer cuts a release when they push a tag named
 `publisher-vX.Y.Z` on a commit that is already on `main`. Consumers still pin
 the commit SHA that the tag points to. To roll back, change the pin to an
 earlier SHA.
 
 Do not vendor `scripts/update-index.py` into new repositories, and do not copy
 an older version from another app repository — see [App metadata](#app-metadata)
-for why. Existing consumers migrate by replacing the `python3 ...update-index.py`
+for why. Existing consumers migrate when they replace the `python3 ...update-index.py`
 step with the action. The `tuna-os/.github` action is a byte-identical copy of
 the script, and the weekly drift check there still compares it and any vendored
 copy with this file. See [AGENTS.md](AGENTS.md#three-copies-of-one-script).
