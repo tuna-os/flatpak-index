@@ -52,10 +52,17 @@ other — update both together, and let that test tell you if they've drifted.
 
 ## Three copies of one script
 
-`scripts/update-index.py` is the **canonical** single-file script. Application
-repositories either vendor it at `.github/scripts/update-index.py` or consume
-the `update-flatpak-index` composite action from `tuna-os/.github` — that action
-is a byte-identical synced copy of this file, not a second source of truth.
+`scripts/update-index.py` is the **canonical** single-file script. The one
+supported interface for application repositories is the `update-flatpak-index`
+composite action in this repository (`.github/actions/update-flatpak-index`),
+pinned to a full commit SHA. It runs this file from the same commit, so it is
+not a copy. `tests/test_publisher_action.py` pins the action to this file.
+
+Existing consumers still use one of the two copies: a vendored
+`.github/scripts/update-index.py`, or the `update-flatpak-index` composite action
+from `tuna-os/.github`. That action is a byte-identical synced copy of this
+file, not a second source of truth. These copies go away when their consumers
+move to the action in this repository.
 
 The single source of truth is enforced by
 `flatpak-tooling-drift-check.yml` in `tuna-os/.github`, which runs weekly and:
