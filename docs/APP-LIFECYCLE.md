@@ -2,8 +2,8 @@
 
 > **Retired.** TunaOS no longer uses this Flatpak remote; it uses
 > [FlatPark](https://dl.flatpark.org/flatpark.flatpakrepo) only. The index at
-> `https://tunaos.org/flatpak/` stays served, frozen, for existing installs, and
-> its published data is not deleted. Nothing new is published to it. Do not add
+> `https://tunaos.org/flatpak/` stays online, frozen, for existing installs, and
+> TunaOS keeps its published data. TunaOS publishes nothing new to it. Do not add
 > the `tuna-os` remote on a new install.
 
 This repository contains index tooling and checks. The
