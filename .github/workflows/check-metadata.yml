@@ -4,9 +4,9 @@ name: Check remote metadata
 # AppStream metadata software centres need, and validates the live served catalog
 # against repository descriptor and OCI index specifications.
 
+# The remote is retired (frozen), so the daily schedule is off. Run it by hand
+# with workflow_dispatch if you need to check the frozen index.
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
