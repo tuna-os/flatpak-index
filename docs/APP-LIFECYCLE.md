@@ -1,5 +1,11 @@
 # Flatpak application lifecycle
 
+> **Retired.** TunaOS no longer uses this Flatpak remote; it uses
+> [FlatPark](https://dl.flatpark.org/flatpark.flatpakrepo) only. The index at
+> `https://tunaos.org/flatpak/` stays served, frozen, for existing installs, and
+> its published data is not deleted. Nothing new is published to it. Do not add
+> the `tuna-os` remote on a new install.
+
 This repository contains index tooling and checks. The
 `tunaos-org` Cloudflare Worker serves the production remote from `tuna-os/docs`
 at `https://tunaos.org/flatpak/`. Follow this distinction for every lifecycle
