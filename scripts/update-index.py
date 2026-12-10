@@ -3,8 +3,8 @@
 
 This is the canonical single-file Python script. Application repositories vendor it at
 ``.github/scripts/update-index.py`` (or invoke the ``update-flatpak-index`` composite
-action from this repository, pinned to a full commit SHA) and run it from their publish workflow after
-``flatpak build-bundle --oci``. It is deliberately self-contained: one file, standard
+action from this repository, pinned to a full commit SHA) and run it from their publish
+workflow after ``flatpak build-bundle --oci``. It is deliberately self-contained: one file, standard
 library only.
 
 Unlike earlier revisions, this keeps the ``org.freedesktop.appstream.*``
