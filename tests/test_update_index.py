@@ -50,6 +50,8 @@ FLATPAK_LABELS = {
     "org.flatpak.metadata": "[Application]\nname=org.tunaos.example\n",
     "org.flatpak.commit": "0" * 64,
     "org.flatpak.timestamp": "1780000000",
+    "org.flatpak.installed-size": "1048576",
+    "org.flatpak.download-size": "524288",
 }
 
 APPSTREAM_LABELS = {
@@ -96,6 +98,11 @@ class PublisherTests(unittest.TestCase):
 
     def build_entry(self, labels, require_appstream=False, architecture="amd64"):
         oci_dir = Path(tempfile.mkdtemp(dir=self.tmp, prefix=f"oci-{architecture}-"))
+        # The ref arch must match the image arch (the publisher enforces it).
+        if "org.flatpak.ref" in labels:
+            parts = labels["org.flatpak.ref"].split("/")
+            parts[2] = update_index.ARCHES[architecture]
+            labels = {**labels, "org.flatpak.ref": "/".join(parts)}
         digest = write_oci_layout(oci_dir, labels, architecture)
         _, config = update_index.read_oci_layout(oci_dir)
         return digest, update_index.build_image_entry(
@@ -290,11 +297,11 @@ class MainTests(unittest.TestCase):
 
     def test_registry_and_tags_options_reach_the_index(self):
         write_oci_layout(self.oci_dir, {**FLATPAK_LABELS, **APPSTREAM_LABELS})
-        self.run_main("--registry", "registry.example", "--tags", "stable", "beta")
+        self.run_main("--registry", "registry.example", "--tags", "latest", "beta")
 
         index = json.loads(self.index_file.read_text())
         self.assertEqual(index["Registry"], "https://registry.example")
-        self.assertEqual(index["Results"][0]["Images"][0]["Tags"], ["stable", "beta"])
+        self.assertEqual(index["Results"][0]["Images"][0]["Tags"], ["latest", "beta"])
 
     def test_merges_into_an_existing_index_and_keeps_other_apps(self):
         self.index_file.parent.mkdir(parents=True)
