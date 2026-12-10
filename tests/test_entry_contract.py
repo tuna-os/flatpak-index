@@ -1,0 +1,132 @@
+"""Pin the publisher to the entry contract the production audit enforces.
+
+scripts/update-index.py decides what enters the index; tests/test_index.py
+(IndexTests) and scripts/catalog.py (check_coverage) audit the served index.
+Every entry the publisher accepts must pass both, and each way the audit can
+reject an entry must be rejected by the publisher first (tuna-os/flatpak-index#270).
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import catalog  # noqa: E402
+import test_index  # noqa: E402
+from test_update_index import (  # noqa: E402
+    APPSTREAM_LABELS,
+    FLATPAK_LABELS,
+    write_oci_layout,
+)
+
+_spec = importlib.util.spec_from_file_location(
+    "update_index", ROOT / "scripts" / "update-index.py"
+)
+update_index = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(update_index)
+
+REPO = "tuna-os/example"
+APP_ID = "org.tunaos.example"
+LABELS = {**FLATPAK_LABELS, **APPSTREAM_LABELS}
+
+
+def publish(labels, architecture="amd64", tags=("latest",)):
+    """Run the publisher's build + merge + latest check; return the index."""
+    with tempfile.TemporaryDirectory() as tmp:
+        oci = Path(tmp)
+        digest = write_oci_layout(oci, labels, architecture)
+        _, config = update_index.read_oci_layout(oci)
+        with contextlib.redirect_stderr(io.StringIO()):
+            entry = update_index.build_image_entry(digest, config, list(tags), True)
+    entry["Digest"] = "sha256:" + "d" * 64
+    index = {"Registry": "https://ghcr.io", "Results": []}
+    update_index.merge_entry(index, REPO, entry)
+    update_index.check_has_latest(index, REPO)
+    return index
+
+
+def audit(index, archs):
+    """Run the production audit's checks against an index."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "index.json"
+        path.write_text(json.dumps(index))
+        old = os.environ.get("FLATPAK_INDEX_FILE")
+        os.environ["FLATPAK_INDEX_FILE"] = str(path)
+        try:
+            suite = unittest.TestSuite()
+            suite.addTests(
+                unittest.defaultTestLoader.loadTestsFromTestCase(test_index.IndexTests)
+            )
+            result = unittest.TestResult()
+            suite.run(result)
+        finally:
+            if old is None:
+                del os.environ["FLATPAK_INDEX_FILE"]
+            else:
+                os.environ["FLATPAK_INDEX_FILE"] = old
+    declaration = {"apps": [{"name": REPO, "id": APP_ID, "archs": archs}]}
+    return result.failures + result.errors, catalog.check_coverage(declaration, index)
+
+
+class EntryContract(unittest.TestCase):
+    def test_accepted_entry_passes_the_audit(self):
+        index = publish(LABELS)
+        failures, coverage = audit(index, ["amd64"])
+        self.assertEqual(failures, [])
+        self.assertEqual(coverage, [])
+
+    def test_accepted_arm64_entry_passes_the_audit(self):
+        labels = {**LABELS, "org.flatpak.ref": f"app/{APP_ID}/aarch64/stable"}
+        index = publish(labels, architecture="arm64")
+        failures, coverage = audit(index, ["arm64"])
+        self.assertEqual(failures, [])
+        self.assertEqual(coverage, [])
+
+    def test_missing_commit_timestamp_and_sizes_are_rejected(self):
+        for drop in (
+            "org.flatpak.commit",
+            "org.flatpak.timestamp",
+            "org.flatpak.installed-size",
+            "org.flatpak.download-size",
+        ):
+            with self.subTest(drop=drop):
+                labels = {k: v for k, v in LABELS.items() if k != drop}
+                with self.assertRaises(ValueError):
+                    publish(labels)
+
+    def test_short_commit_is_rejected(self):
+        with self.assertRaises(ValueError):
+            publish({**LABELS, "org.flatpak.commit": "a" * 40})
+
+    def test_non_positive_sizes_are_rejected(self):
+        for value in ("0", "-5", "1.5", "big", ""):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                publish({**LABELS, "org.flatpak.installed-size": value})
+
+    def test_wrong_arch_ref_is_rejected(self):
+        labels = {**LABELS, "org.flatpak.ref": f"app/{APP_ID}/aarch64/stable"}
+        with self.assertRaises(ValueError):
+            publish(labels, architecture="amd64")
+
+    def test_malformed_ref_is_rejected(self):
+        for ref in ("org.tunaos.example", f"runtime/{APP_ID}/x86_64/stable",
+                    f"app/{APP_ID}/x86_64"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                publish({**LABELS, "org.flatpak.ref": ref})
+
+    def test_result_without_latest_is_rejected(self):
+        with self.assertRaises(ValueError):
+            publish(LABELS, tags=("v1",))
+
+
+if __name__ == "__main__":
+    unittest.main()

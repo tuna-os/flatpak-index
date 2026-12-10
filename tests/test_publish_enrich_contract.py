@@ -55,8 +55,10 @@ ICON = "data:image/png;base64," + base64.b64encode(PNG).decode()
 FLATPAK_LABELS = {
     "org.flatpak.ref": "app/org.tunaos.example/x86_64/stable",
     "org.flatpak.metadata": "[Application]\nname=org.tunaos.example\n",
-    "org.flatpak.commit": "a" * 40,
+    "org.flatpak.commit": "a" * 64,
     "org.flatpak.timestamp": "1780000000",
+    "org.flatpak.installed-size": "1048576",
+    "org.flatpak.download-size": "524288",
 }
 APPSTREAM_LABELS = {
     "org.freedesktop.appstream.appdata": APPDATA,

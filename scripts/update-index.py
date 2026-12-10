@@ -3,8 +3,8 @@
 
 This is the canonical single-file Python script. Application repositories vendor it at
 ``.github/scripts/update-index.py`` (or invoke the ``update-flatpak-index`` composite
-action from ``tuna-os/.github``) and run it from their publish workflow after
-``flatpak build-bundle --oci``. It is deliberately self-contained: one file, standard
+action from this repository, pinned to a full commit SHA) and run it from their publish
+workflow after ``flatpak build-bundle --oci``. It is deliberately self-contained: one file, standard
 library only.
 
 Unlike earlier revisions, this keeps the ``org.freedesktop.appstream.*``
@@ -21,6 +21,11 @@ with two independent implementations (update-index.py must stay a single file,
 so it cannot import oci.py), and tests/test_label_policy.py asserts the two
 copies agree -- a divergence fails there, not as a silent publish/audit mismatch.
 
+The publisher also enforces the entry contract the audit applies to the served
+index (64-hex commit, timestamp, positive size labels, a ref whose arch matches
+the image, and a ``latest`` tag in the result), so tests/test_entry_contract.py
+pins the two together.
+
 --require-appstream is off by default: without it a build with no metainfo
 writes an incomplete entry and warns. Pass --require-appstream
 to fail instead, so a build must ship metainfo before it is published at all.
@@ -28,6 +33,7 @@ to fail instead, so a build must ship metainfo before it is published at all.
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -38,6 +44,13 @@ REQUIRED_LABELS = ("org.flatpak.ref", "org.flatpak.metadata")
 # app name, icon, licence, screenshots, release notes -- from the
 # org.freedesktop.appstream.* ones.
 KEEP_LABEL_PREFIXES = ("org.flatpak.", "org.freedesktop.appstream.")
+
+# The entry contract the production audit enforces (tests/test_index.py and
+# scripts/catalog.py). The publisher rejects what the audit would reject, so a
+# bad publish fails in the author's workflow and not a day later in production.
+COMMIT_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+SIZE_LABELS = ("org.flatpak.installed-size", "org.flatpak.download-size")
+ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
 
 APPSTREAM_LABELS = (
     "org.freedesktop.appstream.appdata",
@@ -72,12 +85,52 @@ def read_oci_layout(oci_dir):
     return manifest_digest, config
 
 
+def check_entry_contract(labels, architecture):
+    """Raise ValueError if the audit would reject an entry with these labels."""
+    problems = []
+    if not COMMIT_PATTERN.match(str(labels.get("org.flatpak.commit", ""))):
+        problems.append("org.flatpak.commit must be 64 lowercase hex characters")
+    if not labels.get("org.flatpak.timestamp"):
+        problems.append("org.flatpak.timestamp is missing")
+    for name in SIZE_LABELS:
+        value = str(labels.get(name, ""))
+        if not (value.isascii() and value.isdigit() and int(value) > 0):
+            problems.append(f"{name} must be a positive integer")
+    ref = labels["org.flatpak.ref"].split("/")
+    expected_arch = ARCHES.get(architecture, architecture)
+    if len(ref) != 4 or ref[0] != "app" or not ref[1] or not ref[3]:
+        problems.append(
+            f"org.flatpak.ref {labels['org.flatpak.ref']!r} is not app/<id>/<arch>/<branch>"
+        )
+    elif ref[2] != expected_arch:
+        problems.append(
+            f"org.flatpak.ref arch {ref[2]!r} does not match image architecture "
+            f"{architecture!r} ({expected_arch!r})"
+        )
+    if problems:
+        raise ValueError("Entry rejected by the index contract: " + "; ".join(problems))
+
+
+def check_has_latest(index_data, repo_name):
+    """Raise ValueError unless the repository has an image tagged ``latest``."""
+    for result in index_data.get("Results", []):
+        if result["Name"] == repo_name:
+            if any("latest" in image.get("Tags", []) for image in result["Images"]):
+                return
+            break
+    raise ValueError(
+        f"{repo_name} has no image tagged 'latest' after this publish; "
+        "pass 'latest' in --tags"
+    )
+
+
 def build_image_entry(manifest_digest, config, tags, require_appstream):
     labels = config.get("config", {}).get("Labels") or {}
 
     missing = [name for name in REQUIRED_LABELS if name not in labels]
     if missing:
         raise ValueError(f"Missing required label(s): {', '.join(missing)}")
+    check_entry_contract(labels, config.get("architecture", "amd64"))
 
     missing_appstream = [name for name in APPSTREAM_LABELS if name not in labels]
     if missing_appstream:
@@ -159,6 +212,7 @@ def main():
         index_data = {"Registry": f"https://{args.registry}", "Results": []}
 
     merge_entry(index_data, args.repo_name, image_entry)
+    check_has_latest(index_data, args.repo_name)
 
     index_file.parent.mkdir(parents=True, exist_ok=True)
     index_file.write_text(json.dumps(index_data, indent=2) + "\n")
