@@ -44,7 +44,7 @@ Keep the authenticator in the production descriptor.
 
 ## Install and Update (Client Side)
 
-Add the remote once, in one scope:
+Historical, for existing installs only. Do not add this remote on a new install; use FlatPark. To add the frozen remote once, in one scope:
 
 ```bash
 flatpak remote-add --user tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo

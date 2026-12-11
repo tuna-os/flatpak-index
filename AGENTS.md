@@ -1,6 +1,6 @@
 # AGENTS.md — agent guide for tuna-os/flatpak-index
 
-The **TunaOS Flatpak remote**: the OCI index that `flatpak remote-add tuna-os`
+The **TunaOS Flatpak remote**: the OCI index that `flatpak remote-add tuna-os` (retired, frozen)
 resolves against, plus the scripts that maintain it.
 
 Human docs: [`README.md`](README.md) (app list, and the step-by-step for adding

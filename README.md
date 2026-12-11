@@ -6,25 +6,24 @@
 > TunaOS keeps its published data. TunaOS publishes nothing new to it. Do not add
 > the `tuna-os` remote on a new install.
 
-Add this remote to install TunaOS Flatpaks:
+## If you already installed from the `tuna-os` remote
 
-```bash
-flatpak remote-add --if-not-exists tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-flatpak install tuna-os org.tunaos.mariner
-```
+Apps installed from the frozen `tuna-os` remote keep working, but they will
+receive no new releases. To move on, install the same apps from
+[FlatPark](https://dl.flatpark.org/flatpark.flatpakrepo), the only remote
+TunaOS uses now, then uninstall the `tuna-os` copy. Do not add the `tuna-os`
+remote on a new install.
 
-> **Note:** `flatpak remote-info` against this remote returns `error: Server
+Keep the scope consistent when you manage an existing install: a user-scope
+remote needs `flatpak update --user`, since plain `flatpak update` checks the
+system scope and reports nothing to update.
+
+> **Note:** `flatpak remote-info` against the frozen remote returns `error: Server
 > returned status 401`. The flatpak client has this known limitation with OCI
 > remotes: it fetches the manifest without the registry token handshake. This
 > 401 does not show a fault in the remote; see
 > [#96](https://github.com/tuna-os/flatpak-index/issues/96).
-> The OCI authenticator does not change it. Check the remote with
-> `flatpak remote-ls` or with an install instead.
-
-Add the remote with `--user` for a user installation, or `--system` (with
-sudo) for the whole machine. Then use the same scope to install and update.
-A user-scope remote needs `flatpak update --user`: plain `flatpak update`
-checks the system scope and reports nothing to update.
+> Check the remote with `flatpak remote-ls` instead.
 
 The `tunaos-org` Cloudflare Worker serves `tunaos.org/flatpak/`, with
 static assets from the [tuna-os/docs](https://github.com/tuna-os/docs) repo.
@@ -44,6 +43,10 @@ costs, and how to stop with Ctrl+C. Your subscription quota or API charges apply
 Never post account credentials or API keys in issues or pull requests.
 
 ## Available apps
+
+> **Frozen catalogue.** These apps were published to the retired `tuna-os`
+> remote and are listed for existing installs only. Do not add the remote to
+> install them; use FlatPark.
 
 | App | Install |
 |-----|---------|
