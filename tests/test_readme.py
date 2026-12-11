@@ -118,5 +118,26 @@ class NoCatalogCopyTests(unittest.TestCase):
         )
 
 
+class RetiredRemoteNoticeTests(unittest.TestCase):
+    """A machine that added the remote before it was retired still uses it.
+
+    No new build reaches the index, so that machine gets no more updates for
+    the apps it installed from here. The top of the README must say so, and
+    say how to leave, before the instructions that add the remote.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        text = (ROOT / "README.md").read_text()
+        cls.notice = text.split("Add this remote to install TunaOS Flatpaks:", 1)[0]
+
+    def test_notice_says_that_updates_and_security_fixes_stop(self):
+        self.assertIn("gets no more updates", self.notice)
+        self.assertIn("security fixes", self.notice)
+
+    def test_notice_gives_the_command_that_removes_the_remote(self):
+        self.assertIn("flatpak remote-delete tuna-os", self.notice)
+
+
 if __name__ == "__main__":
     unittest.main()
