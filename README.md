@@ -6,6 +6,23 @@
 > TunaOS keeps its published data. TunaOS publishes nothing new to it. Do not add
 > the `tuna-os` remote on a new install.
 
+**If you added this remote before, move your apps.** An app that you installed
+from this remote gets no more updates. That includes security fixes. Install
+each app from FlatPark if FlatPark has it. Then remove this remote.
+
+```bash
+# The apps with the origin "tuna-os" are the frozen ones.
+flatpak list --app --columns=application,origin
+flatpak remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+# Do this for each of those apps. Flatpak keeps the data of the app.
+flatpak uninstall org.tunaos.tavern
+flatpak install flatpark org.tunaos.tavern
+# Flatpak refuses this while an app from the remote is installed.
+flatpak remote-delete tuna-os
+```
+
+Use the scope (`--user` or `--system`) that you used when you added the remote.
+
 Add this remote to install TunaOS Flatpaks:
 
 ```bash
