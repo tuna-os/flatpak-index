@@ -128,5 +128,40 @@ class EntryContract(unittest.TestCase):
             publish(LABELS, tags=("v1",))
 
 
+def result(name, *tag_lists):
+    """One index Result named ``name`` with an image per tag list."""
+    return {"Name": name, "Images": [{"Tags": list(tags)} for tags in tag_lists]}
+
+
+class CheckHasLatest(unittest.TestCase):
+    """The latest-tag check looks only at the repository being published."""
+
+    def test_latest_is_found_after_other_repositories(self):
+        index = {"Results": [result("tuna-os/other", ["v1"]), result(REPO, ["latest"])]}
+        update_index.check_has_latest(index, REPO)
+
+    def test_latest_on_any_image_of_the_repository_is_enough(self):
+        index = {"Results": [result(REPO, ["v1"], ["v2", "latest"])]}
+        update_index.check_has_latest(index, REPO)
+
+    def test_latest_on_another_repository_does_not_count(self):
+        index = {
+            "Results": [result("tuna-os/other", ["latest"]), result(REPO, ["v1"])]
+        }
+        with self.assertRaisesRegex(ValueError, REPO):
+            update_index.check_has_latest(index, REPO)
+
+    def test_repository_missing_from_the_index_is_rejected(self):
+        for results in ([], [result("tuna-os/other", ["latest"])]):
+            with self.subTest(results=results), self.assertRaisesRegex(
+                ValueError, REPO
+            ):
+                update_index.check_has_latest({"Results": results}, REPO)
+
+    def test_index_without_results_key_is_rejected(self):
+        with self.assertRaises(ValueError):
+            update_index.check_has_latest({}, REPO)
+
+
 if __name__ == "__main__":
     unittest.main()
