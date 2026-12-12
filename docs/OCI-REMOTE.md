@@ -15,7 +15,11 @@ Our index lives at `https://tunaos.org/flatpak/index/static`. It names
 `"Registry": "https://ghcr.io"`. Our remote file is
 `https://tunaos.org/flatpak/tuna-os.flatpakrepo`.
 
-## Publish a New App
+## Publish a New App (retired)
+
+> **Deprecated.** Do not publish new apps to the `tuna-os` remote or wire up
+> `update-flatpak-index` / `scripts/update-index.py`. Publish new apps to
+> [FlatPark](https://flatpark.org) instead.
 
 1. Build the app with `flatpak-builder`. Tag the image with the
    `org.flatpak.ref` label, for example `app/org.tunaos.mariner/x86_64/master`.
