@@ -311,7 +311,7 @@ as a bare application ID with an "Unknown" licence and no screenshots.
   ```
 
   This reports any published image whose metadata is missing from the index, or
-  that has no metadata at all. Run daily by
+  that has no metadata at all. Run it by hand with
   [`check-metadata.yml`](.github/workflows/check-metadata.yml).
 - **Repair an index in place:** `./scripts/enrich-index.py <index-file>`
   reads labels from the registry and writes them back. It only touches listed
@@ -351,7 +351,7 @@ enrich-index.py --check   audit: re-reads each image's labels from the registry,
   no copy of the index.
 - **Validate** — `scripts/enrich-index.py --check` re-reads every published
   image's labels from the registry and reports any that are missing or incomplete.
-  It runs daily against the live remote
+  It runs on demand against the live remote
   ([`check-metadata.yml`](.github/workflows/check-metadata.yml)). A failure there
   can also mean a deploy has not propagated, so read it as a monitor result.
 
