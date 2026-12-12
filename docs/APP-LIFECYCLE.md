@@ -184,7 +184,7 @@ python3 scripts/catalog.py ../docs/static/flatpak/expected-apps.json --index ser
 ```
 
 On each pull request, CI compares the README IDs with the served declaration.
-The scheduled check of the remote also compares the served index with the
+The manual check of the remote also compares the served index with the
 declaration. Each served registry and app ID must be in the declaration. The
 architecture of each ref must match its image. The remote must serve each
 required pair of ID and architecture. Coordinate changes across the two

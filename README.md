@@ -311,8 +311,9 @@ as a bare application ID with an "Unknown" licence and no screenshots.
   ```
 
   This reports any published image whose metadata is missing from the index, or
-  that has no metadata at all. Run daily by
-  [`check-metadata.yml`](.github/workflows/check-metadata.yml).
+  that has no metadata at all. To run it in CI, start
+  [`check-metadata.yml`](.github/workflows/check-metadata.yml) by hand. The
+  workflow has no schedule because the remote is retired.
 - **Repair an index in place:** `./scripts/enrich-index.py <index-file>`
   reads labels from the registry and writes them back. It only touches listed
   digests, which keeps the set of published images unchanged.
@@ -351,8 +352,8 @@ enrich-index.py --check   audit: re-reads each image's labels from the registry,
   no copy of the index.
 - **Validate** — `scripts/enrich-index.py --check` re-reads every published
   image's labels from the registry and reports any that are missing or incomplete.
-  It runs daily against the live remote
-  ([`check-metadata.yml`](.github/workflows/check-metadata.yml)). A failure there
+  It runs against the live remote when you start
+  [`check-metadata.yml`](.github/workflows/check-metadata.yml) by hand. A failure there
   can also mean a deploy has not propagated, so read it as a monitor result.
 
 The two scripts apply the *same* label rule, but each script has its own copy.

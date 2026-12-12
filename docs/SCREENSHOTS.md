@@ -106,6 +106,6 @@ curl -sSfL -o served.json https://tunaos.org/flatpak/index/static
 ```
 
 Screenshot-less apps come back as `~` warnings, not `!` problems: such
-an app is installable and correctly described, but poorly presented. The daily
-[`check-metadata.yml`](../.github/workflows/check-metadata.yml) run surfaces
-them.
+an app is installable and correctly described, but poorly presented. A
+[`check-metadata.yml`](../.github/workflows/check-metadata.yml) run that you
+start by hand shows them.
