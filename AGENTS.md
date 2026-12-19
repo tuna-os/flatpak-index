@@ -52,17 +52,21 @@ other — update both together, and let that test tell you if they've drifted.
 
 ## Three copies of one script
 
-`scripts/update-index.py` is the **canonical** single-file script. The one
-supported interface for application repositories is the `update-flatpak-index`
-composite action in this repository (`.github/actions/update-flatpak-index`),
-pinned to a full commit SHA. It runs this file from the same commit, so it is
-not a copy. `tests/test_publisher_action.py` pins the action to this file.
+`scripts/update-index.py` is the **canonical** single-file script. The
+`update-flatpak-index` composite action in this repository
+(`.github/actions/update-flatpak-index`) is **deprecated**: the `tuna-os`
+Flatpak remote is retired, so the action emits a deprecation warning and must
+not be wired into new publishers (new apps publish to
+[FlatPark](https://flatpark.org)). It still runs this file from the same commit
+so frozen-index repairs keep working. `tests/test_publisher_action.py` pins the
+action to this file and checks the deprecation notice.
 
-Existing consumers still use one of the two copies: a vendored
-`.github/scripts/update-index.py`, or the `update-flatpak-index` composite action
-from `tuna-os/.github`. That action is a byte-identical synced copy of this
-file, not a second source of truth. These copies go away when their consumers
-move to the action in this repository.
+Historical copies exist as a vendored `.github/scripts/update-index.py` (for
+example in `tuna-os/docs` for manual repairs) or as the retired
+`update-flatpak-index` composite action in `tuna-os/.github`. That action
+holds a byte-identical synced copy of this file, not a second source of truth.
+Do not migrate new or existing apps onto `update-flatpak-index` — migrate them
+to FlatPark instead.
 
 The single source of truth is enforced by
 `flatpak-tooling-drift-check.yml` in `tuna-os/.github`, which runs weekly and:
@@ -99,20 +103,24 @@ ruff check .                               # config in ruff.toml
 `scripts/oci.py` holds the registry plumbing, `enrich-index.py` the validation
 used by the live check above.
 
-## Skill: add-flatpak-to-remote
+## Skill: add-flatpak-to-remote (retired)
 
-Adding a new app to the TunaOS remote (the long form is in the README):
+> **Deprecated.** Do not add new apps to the `tuna-os` Flatpak remote, and do
+> not wire up `update-flatpak-index`, `update-index.py`, or
+> `FLATPAK_INDEX_TOKEN`. TunaOS ships apps on [FlatPark](https://flatpark.org)
+> now.
+
+Historical steps (for context only — do not execute for new apps):
 
 1. Fork the upstream app into `tuna-os/` (`gh repo fork <upstream> --org tuna-os --fork-name <app>`).
 2. Add `org.tunaos.<app>.json` at that repo's root. GNOME 50 apps use
    `org.gnome.Platform` / `org.gnome.Sdk` runtime-version `50`.
-3. Have that repo's publish workflow run `flatpak build-bundle --oci` and then
-   the vendored `update-index.py`, so the new entry carries both the
-   `org.flatpak.*` and `org.freedesktop.appstream.*` labels.
-4. Add the app to the README table here.
-5. After publishing, confirm the served index really carries it —
-   `curl -sSfL https://tunaos.org/flatpak/index/static` — since this repo is
-   not what serves it.
+3. Historically, that repo's publish workflow ran `flatpak build-bundle --oci`
+   and `update-index.py`, so the new entry carried both `org.flatpak.*` and
+   `org.freedesktop.appstream.*` labels.
+4. Added the app to the README table here.
+5. Confirmed the served index carried it via
+   `curl -sSfL https://tunaos.org/flatpak/index/static`.
 
 ## Working alongside Hive
 

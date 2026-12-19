@@ -1,9 +1,9 @@
-name: "Update Flatpak index"
+name: "Update Flatpak index (deprecated)"
 description: >-
-  Add or replace one app's entry in a local OCI index file by running the
-  canonical scripts/update-index.py from this repository. The action only edits
-  the caller's local index file. Registry login, image upload and committing the
-  index stay with the caller.
+  DEPRECATED: The tuna-os Flatpak remote is retired and frozen. Do not use
+  this action for new publishing; publish apps to FlatPark
+  (https://flatpark.org) instead. Kept temporarily only for repairs to the
+  frozen index; runs scripts/update-index.py on the caller's local index file.
 author: tuna-os
 
 inputs:
@@ -45,6 +45,7 @@ runs:
         REQUIRE_APPSTREAM: ${{ inputs.require-appstream }}
       run: |
         set -euo pipefail
+        echo "::warning title=Deprecated action::update-flatpak-index is deprecated because the tuna-os Flatpak remote is retired and frozen. Do not wire new publishers to this action; publish to FlatPark (https://flatpark.org) instead."
         script="$ACTION_PATH/../../../scripts/update-index.py"
         args=(--oci-dir "$OCI_DIR" --index-file "$INDEX_FILE" --repo-name "$REPO_NAME" --registry "$REGISTRY")
         if [ "$REQUIRE_APPSTREAM" = "true" ]; then

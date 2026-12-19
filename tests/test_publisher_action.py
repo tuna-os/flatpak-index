@@ -36,6 +36,18 @@ class PublisherActionTests(unittest.TestCase):
             self.assertIn(flag, script)
             self.assertIn(flag, self.text)
 
+    def test_marked_deprecated_in_metadata(self):
+        header = self.text.split("inputs:", 1)[0]
+        self.assertIn("(deprecated)", header)
+        self.assertIn("DEPRECATED:", header)
+        self.assertIn("FlatPark", header)
+
+    def test_emits_deprecation_warning(self):
+        run_block = self.text.split("run: |", 1)[1]
+        self.assertIn("::warning", run_block)
+        self.assertIn("deprecated", run_block.lower())
+        self.assertIn("FlatPark", run_block)
+
 
 if __name__ == "__main__":
     unittest.main()
