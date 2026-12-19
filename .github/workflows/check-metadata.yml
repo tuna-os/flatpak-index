@@ -54,7 +54,7 @@ jobs:
             exit 0
           fi
           cat > issue-body.md <<EOF
-          The scheduled check-metadata run failed: $RUN_URL
+          The check-metadata run failed: $RUN_URL
 
           This workflow validates the *served* index at https://tunaos.org/flatpak/, not this
           branch, so a failure can mean a deploy has not propagated. See
