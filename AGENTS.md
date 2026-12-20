@@ -3,6 +3,10 @@
 The **TunaOS Flatpak remote**: the OCI index that `flatpak remote-add tuna-os`
 resolves against, plus the scripts that maintain it.
 
+**The remote is retired and frozen** (#293). Do not start new remote features
+here; new apps go to FlatPark. This repo keeps only tooling and checks for the
+frozen index.
+
 Human docs: [`README.md`](README.md) (app list, and the step-by-step for adding
 a new Flatpak), [`docs/`](docs/).
 
