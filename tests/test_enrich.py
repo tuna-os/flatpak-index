@@ -66,6 +66,29 @@ class EnrichTests(unittest.TestCase):
         labels = index["Results"][0]["Images"][0]["Labels"]
         self.assertIn("org.freedesktop.appstream.appdata", labels)
 
+    def test_null_labels_tolerated(self):
+        index = make_index({"Digest": "sha256:aaa", "Architecture": "amd64", "Labels": None})
+        registry = FakeRegistry(
+            labels_by_repo={"app/one": {"org.freedesktop.appstream.icon-64": "i"}}
+        )
+        updated, _, _ = enrich_index.enrich(index, registry, verbose=False)
+        self.assertEqual(updated, 1)
+        self.assertEqual(index["Results"][0]["Images"][0]["Labels"],
+                         {"org.freedesktop.appstream.icon-64": "i"})
+
+    def test_changed_values_reported_not_empty_added(self):
+        key = "org.freedesktop.appstream.icon-64"
+        index = make_index(
+            {"Digest": "sha256:aaa", "Architecture": "amd64", "Labels": {key: "old"}}
+        )
+        registry = FakeRegistry(labels_by_repo={"app/one": {key: "new"}})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            updated, _, _ = enrich_index.enrich(index, registry, verbose=True)
+        self.assertEqual(updated, 1)
+        self.assertNotIn("added \n", buf.getvalue())
+        self.assertIn(f"updated {key}", buf.getvalue())
+
     def test_already_complete_reports_no_update(self):
         labels = {
             "org.freedesktop.appstream.appdata": APPDATA_OK,

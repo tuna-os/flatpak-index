@@ -23,6 +23,11 @@ class CatalogTests(unittest.TestCase):
             for arch, refarch in [("amd64", "x86_64"), ("arm64", "aarch64")]
         ]}]}
 
+    def test_null_labels_do_not_crash(self):
+        self.index["Results"][0]["Images"][0]["Labels"] = None
+        errors = check_coverage(self.declaration, self.index)
+        self.assertTrue(any("invalid or undeclared ref" in e for e in errors))
+
     def test_multi_app_coverage(self):
         self.assertEqual(check_coverage(self.declaration, self.index), [])
         self.index["Results"][0]["Images"].pop()
