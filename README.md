@@ -23,23 +23,6 @@ flatpak remote-delete tuna-os
 
 Use the scope (`--user` or `--system`) that you used when you added the remote.
 
-Add this remote to install TunaOS Flatpaks:
-
-```bash
-flatpak remote-add --if-not-exists tuna-os https://tunaos.org/flatpak/tuna-os.flatpakrepo
-flatpak install tuna-os org.tunaos.mariner
-```
-
-> **Note:** `flatpak remote-info` against this remote returns `error: Server
-> returned status 401`. The flatpak client has this known limitation with OCI
-> remotes: it fetches the manifest without the registry token handshake. This
-> 401 does not show a fault in the remote; see
-> [#96](https://github.com/tuna-os/flatpak-index/issues/96).
-> The OCI authenticator does not change it. Check the remote with
-> `flatpak remote-ls` or with an install instead.
-
-Add the remote with `--user` for a user installation, or `--system` (with
-sudo) for the whole machine. Then use the same scope to install and update.
 A user-scope remote needs `flatpak update --user`: plain `flatpak update`
 checks the system scope and reports nothing to update.
 
@@ -61,6 +44,8 @@ costs, and how to stop with Ctrl+C. Your subscription quota or API charges apply
 Never post account credentials or API keys in issues or pull requests.
 
 ## Available apps
+
+These are the apps frozen in the retired remote, listed for existing installs only. New installs should use [FlatPark](https://dl.flatpark.org/flatpark.flatpakrepo).
 
 | App | Install |
 |-----|---------|
