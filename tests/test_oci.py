@@ -214,5 +214,52 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("manifest list, not an image manifest", str(ctx.exception))
 
 
+class MalformedResponseTests(unittest.TestCase):
+    def _labels(self, *bodies):
+        reg = oci.Registry("https://ghcr.io", token="tok")
+        with patch.object(oci, "_curl", side_effect=list(bodies)):
+            return reg.image_labels("tuna-os/demo", "latest")
+
+    def test_invalid_json_manifest(self):
+        with self.assertRaises(oci.RegistryError):
+            self._labels(b"<html>bad gateway</html>")
+
+    def test_non_object_manifest(self):
+        with self.assertRaises(oci.RegistryError):
+            self._labels(b"[]")
+
+    def test_null_config(self):
+        with self.assertRaises(oci.RegistryError):
+            self._labels(b'{"config": null}')
+
+    def test_config_without_digest(self):
+        with self.assertRaises(oci.RegistryError):
+            self._labels(b'{"config": {}}')
+
+    def test_blob_config_null_is_empty(self):
+        d = "sha256:" + "1" * 64
+        manifest = json.dumps({"config": {"digest": d}}).encode()
+        with patch.object(oci, "_curl", side_effect=[manifest, b'{"config": null}']), \
+                patch.object(oci, "_check_digest"):
+            reg = oci.Registry("https://ghcr.io", token="tok")
+            self.assertEqual(reg.image_labels("tuna-os/demo", "latest"), {})
+
+    def test_blob_bad_shapes(self):
+        d = "sha256:" + "1" * 64
+        manifest = json.dumps({"config": {"digest": d}}).encode()
+        for blob in (b'{"config": 5}', b'{"config": {"Labels": []}}', b"nope"):
+            with patch.object(oci, "_curl", side_effect=[manifest, blob]), \
+                    patch.object(oci, "_check_digest"):
+                reg = oci.Registry("https://ghcr.io", token="tok")
+                with self.assertRaises(oci.RegistryError):
+                    reg.image_labels("tuna-os/demo", "latest")
+
+    def test_token_not_json(self):
+        reg = oci.Registry("https://ghcr.io")
+        with patch.object(oci, "_curl", return_value=b"<html>"), \
+                self.assertRaises(oci.RegistryError):
+            reg._auth_header("tuna-os/demo")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,17 @@ def _check_digest(body, digest):
         raise RegistryError(f"Digest mismatch: expected {digest}, got {actual}")
 
 
+def _parse_json(body, what):
+    """Parse a registry response as a JSON object, or raise RegistryError."""
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeDecodeError) as error:
+        raise RegistryError(f"{what} is not valid JSON: {error}") from error
+    if not isinstance(data, dict):
+        raise RegistryError(f"{what} is not a JSON object")
+    return data
+
+
 def keep_label(name):
     """Return True for labels that belong in the published index."""
     return name.startswith(FLATPAK_LABEL_PREFIX) or name.startswith(APPSTREAM_LABEL_PREFIX)
@@ -97,7 +108,7 @@ class Registry:
                 f"https://{self.host}/token"
                 f"?scope=repository:{repository}:pull&service={self.host}"
             )
-            payload = json.loads(_curl(url))
+            payload = _parse_json(_curl(url), f"token response from {self.host}")
             token = payload.get("token") or payload.get("access_token")
             if not token:
                 raise RegistryError(
@@ -117,7 +128,7 @@ class Registry:
         # A digest reference, however, must match the exact response bytes.
         if ":" in reference:
             _check_digest(body, reference)
-        return json.loads(body)
+        return _parse_json(body, f"manifest {repository}@{reference}")
 
     def blob(self, repository, digest):
         # Reject unsupported or malformed descriptors before constructing a URL.
@@ -126,7 +137,7 @@ class Registry:
         url = f"https://{self.host}/v2/{repository}/blobs/{digest}"
         body = _curl(url, headers)
         _check_digest(body, digest)
-        return json.loads(body)
+        return _parse_json(body, f"blob {repository}@{digest}")
 
     def image_labels(self, repository, reference):
         """Return the config labels of the image at ``reference``."""
@@ -135,5 +146,18 @@ class Registry:
             raise RegistryError(
                 f"{repository}@{reference} is a manifest list, not an image manifest"
             )
-        config = self.blob(repository, manifest["config"]["digest"])
-        return config.get("config", {}).get("Labels") or {}
+        descriptor = manifest["config"]
+        if not isinstance(descriptor, dict) or not isinstance(descriptor.get("digest"), str):
+            raise RegistryError(f"{repository}@{reference} has no config digest")
+        config = self.blob(repository, descriptor["digest"])
+        inner = config.get("config")
+        if inner is None:
+            return {}
+        if not isinstance(inner, dict):
+            raise RegistryError(f"{repository}@{reference} config is not an object")
+        labels = inner.get("Labels")
+        if labels is None:
+            return {}
+        if not isinstance(labels, dict):
+            raise RegistryError(f"{repository}@{reference} Labels is not an object")
+        return labels
