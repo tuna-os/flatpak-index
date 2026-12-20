@@ -153,7 +153,7 @@ def enrich(index_data, registry, verbose=True, registry_errors=None):
 
             merged = dict(image.get("Labels") or {})
             merged.update(registry_labels)
-            existing_appdata = image.get("Labels", {}).get(APPDATA_LABEL)
+            existing_appdata = (image.get("Labels") or {}).get(APPDATA_LABEL)
             registry_appdata = registry_labels.get(APPDATA_LABEL)
             if (
                 existing_appdata is not None
@@ -162,11 +162,18 @@ def enrich(index_data, registry, verbose=True, registry_errors=None):
             ):
                 merged[APPDATA_LABEL] = existing_appdata
             if merged != image.get("Labels"):
-                added = sorted(set(merged) - set(image.get("Labels") or {}))
+                old = image.get("Labels") or {}
+                added = sorted(set(merged) - set(old))
+                changed = sorted(k for k in merged if k in old and merged[k] != old[k])
                 image["Labels"] = merged
                 updated += 1
                 if verbose:
-                    print(f"  + {label}: added {', '.join(added)}")
+                    parts = []
+                    if added:
+                        parts.append(f"added {', '.join(added)}")
+                    if changed:
+                        parts.append(f"updated {', '.join(changed)}")
+                    print(f"  + {label}: {'; '.join(parts)}")
             elif verbose:
                 print(f"  = {label}: already complete")
 

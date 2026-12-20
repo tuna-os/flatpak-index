@@ -47,7 +47,7 @@ def check_coverage(declaration, index):
         ids, _ = apps[name]
         for image in entry.get("Images", []):
             arch = image.get("Architecture")
-            ref = image.get("Labels", {}).get("org.flatpak.ref", "").split("/")
+            ref = (image.get("Labels") or {}).get("org.flatpak.ref", "").split("/")
             if (len(ref) != 4 or ref[0] != "app" or ref[1] not in ids
                     or ref[2] != ARCHES.get(arch, arch) or not ref[3]):
                 errors.append(f"{name}: invalid or undeclared ref {'/'.join(ref)!r}")
