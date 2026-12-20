@@ -14,6 +14,7 @@ import copy
 import importlib.util
 import json
 import random
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -143,15 +144,7 @@ def mutate_json(value, rng, depth=0):
 
 
 class Failure(Exception):
-    """An undocumented exception (or a DTD accepted); ``known`` marks tracked gaps."""
-
-    known = False
-
-
-# Parsers whose handling of structurally malformed JSON (wrong types, missing
-# keys) is not hardened yet; see #290, #296 and #297. Their crashes are counted
-# and reported, but only fail the run under --strict. Everything else is strict.
-KNOWN_GAPS = ("check_coverage", "check_readme", "read_oci_layout")
+    """An undocumented exception, or a DTD accepted."""
 
 
 def guarded(label, sample, func, *args):
@@ -161,9 +154,9 @@ def guarded(label, sample, func, *args):
     except ALLOWED:
         return None
     except Exception as exc:  # noqa: BLE001
-        failure = Failure(f"{label}: {type(exc).__name__}: {exc}\n  input: {sample!r:.300}")
-        failure.known = label in KNOWN_GAPS
-        raise failure from exc
+        raise Failure(
+            f"{label}: {type(exc).__name__}: {exc}\n  input: {sample!r:.300}"
+        ) from exc
 
 
 def fuzz_xml(data):
@@ -179,7 +172,8 @@ def fuzz_xml(data):
             f"_parse_appdata: {type(exc).__name__}: {exc}\n  input: {data!r:.300}"
         ) from exc
     else:
-        if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        visible = re.sub(rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>", b"", data, flags=re.S)
+        if b"<!DOCTYPE" in visible or b"<!ENTITY" in visible:
             raise Failure(f"DOCTYPE accepted by _parse_appdata: {data!r:.300}")
 
 
@@ -229,15 +223,15 @@ def good_layout():
     return index, manifest, config
 
 
-def run(iterations, seed, strict=False):
+def run(iterations, seed):
     rng = random.Random(seed)
-    failures, known = [], []
+    failures = []
 
     def attempt(func, *args):
         try:
             func(*args)
         except Failure as exc:
-            (known if exc.known and not strict else failures).append(str(exc))
+            failures.append(str(exc))
 
     for data in XML_CORPUS:
         attempt(fuzz_xml, data)
@@ -267,23 +261,20 @@ def run(iterations, seed, strict=False):
             if rng.random() < 0.15:
                 raw[rng.randrange(3)] = None
             attempt(fuzz_layout, *raw)
-    return failures, known
+    return failures
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--iterations", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--strict", action="store_true",
-                        help="also fail on the known, tracked gaps")
     args = parser.parse_args(argv)
-    failures, known = run(args.iterations, args.seed, args.strict)
+    failures = run(args.iterations, args.seed)
     unique = sorted(set(failures))
     for failure in unique:
         print("FAIL:", failure, file=sys.stderr)
     print(f"{args.iterations} iterations, seed {args.seed}: "
-          f"{len(failures)} failures ({len(unique)} unique), "
-          f"{len(known)} known-gap crashes tolerated")
+          f"{len(failures)} failures ({len(unique)} unique)")
     return 1 if failures else 0
 
 

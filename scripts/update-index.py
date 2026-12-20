@@ -74,15 +74,29 @@ def read_oci_layout(oci_dir):
     if not index_path.exists():
         raise FileNotFoundError(f"index.json not found in {oci_dir}")
 
-    manifests = json.loads(index_path.read_text()).get("manifests", [])
+    index = json.loads(index_path.read_text())
+    manifests = index.get("manifests", []) if isinstance(index, dict) else None
+    if not isinstance(manifests, list):
+        raise ValueError(f"Malformed manifests in {index_path}")
     if not manifests:
         raise ValueError(f"No manifests listed in {index_path}")
 
-    manifest_digest = manifests[0]["digest"]
+    manifest_digest = _digest(manifests[0], index_path)
     blobs = oci_dir / "blobs" / "sha256"
     manifest = json.loads((blobs / manifest_digest.split(":")[-1]).read_text())
-    config = json.loads((blobs / manifest["config"]["digest"].split(":")[-1]).read_text())
+    config_ref = manifest.get("config") if isinstance(manifest, dict) else None
+    config_digest = _digest(config_ref, "manifest")
+    config = json.loads((blobs / config_digest.split(":")[-1]).read_text())
+    if not isinstance(config, dict):
+        raise ValueError("Malformed image config: not an object")
     return manifest_digest, config
+
+
+def _digest(descriptor, where):
+    digest = descriptor.get("digest") if isinstance(descriptor, dict) else None
+    if not isinstance(digest, str) or not digest.split(":")[-1].isalnum():
+        raise ValueError(f"Malformed descriptor digest in {where}")
+    return digest
 
 
 def check_entry_contract(labels, architecture):

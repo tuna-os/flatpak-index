@@ -11,7 +11,7 @@ import fuzz_parsers  # noqa: E402
 
 class FuzzSmokeTests(unittest.TestCase):
     def test_smoke(self):
-        failures, _known = fuzz_parsers.run(300, 0)
+        failures = fuzz_parsers.run(300, 0)
         self.assertEqual(failures, [])
 
     def test_unknown_encoding_is_unparseable_not_a_crash(self):

@@ -10,20 +10,28 @@ ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
 
 def declared_apps(declaration):
     apps = {}
+    if not isinstance(declaration, dict) or not isinstance(declaration.get("apps"), list):
+        raise ValueError("invalid declaration: 'apps' must be a list")
     for app in declaration["apps"]:
-        name = app["name"]
-        ids = set(app["ids"] if "ids" in app else [app["id"]])
-        archs = app["archs"]
-        if (name in apps or not ids or not archs
-                or not all(isinstance(i, str) and i.strip() for i in ids)
+        if not isinstance(app, dict):
+            raise ValueError(f"invalid declaration entry: {app!r}")
+        name = app.get("name")
+        raw_ids = app["ids"] if "ids" in app else [app.get("id")]
+        archs = app.get("archs")
+        if (not isinstance(name, str) or name in apps
+                or not isinstance(raw_ids, list) or not isinstance(archs, list)
+                or not raw_ids or not archs
+                or not all(isinstance(i, str) and i.strip() for i in raw_ids)
                 or not all(isinstance(a, str) and a.strip() for a in archs)):
             raise ValueError(f"invalid or duplicate declaration: {name}")
-        apps[name] = (ids, set(app["archs"]))
+        apps[name] = (set(raw_ids), set(archs))
     return apps
 
 
 def check_readme(declaration, readme):
     apps = declared_apps(declaration)
+    if not isinstance(readme, str):
+        raise ValueError("README must be text")
     expected = {app_id for ids, _ in apps.values() for app_id in ids}
     if "## Available apps\n" not in readme:
         return ["README missing Available apps section"]
@@ -42,17 +50,28 @@ def check_coverage(declaration, index):
     apps = declared_apps(declaration)
     seen = {name: set() for name in apps}
     errors = []
-    for entry in index["Results"]:
+    results = index.get("Results") if isinstance(index, dict) else None
+    if not isinstance(results, list):
+        raise ValueError("invalid index: 'Results' must be a list")
+    for entry in results:
+        if not isinstance(entry, dict) or not isinstance(entry.get("Name"), str):
+            raise ValueError(f"invalid index entry: {entry!r}")
         name = entry["Name"]
         if name not in apps:
             errors.append(f"undeclared registry entry: {name}")
             continue
         ids, _ = apps[name]
-        for image in entry.get("Images") or []:
+        images = entry.get("Images") or []
+        if not isinstance(images, list):
+            raise ValueError(f"{name}: 'Images' must be a list")
+        for image in images:
             if not isinstance(image, dict):
                 errors.append(f"{name}: invalid image entry {image!r}")
                 continue
             arch = image.get("Architecture")
+            if not isinstance(arch, str):
+                errors.append(f"{name}: invalid architecture {arch!r}")
+                continue
             labels = image.get("Labels")
             ref = labels.get("org.flatpak.ref") if isinstance(labels, dict) else None
             ref = (ref if isinstance(ref, str) else "").split("/")
