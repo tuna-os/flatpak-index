@@ -28,6 +28,19 @@ class CatalogTests(unittest.TestCase):
         errors = check_coverage(self.declaration, self.index)
         self.assertTrue(any("invalid or undeclared ref" in e for e in errors))
 
+    def test_null_or_malformed_index_fields_do_not_crash(self):
+        for label, mutate in {
+            "null Images": lambda r: r.update(Images=None),
+            "non-object image": lambda r: r["Images"].__setitem__(0, None),
+            "null ref": lambda r: r["Images"][0]["Labels"].update({"org.flatpak.ref": None}),
+            "int ref": lambda r: r["Images"][0]["Labels"].update({"org.flatpak.ref": 5}),
+            "non-object Labels": lambda r: r["Images"][0].update(Labels=[]),
+        }.items():
+            with self.subTest(label):
+                index = copy.deepcopy(self.index)
+                mutate(index["Results"][0])
+                self.assertTrue(check_coverage(self.declaration, index))
+
     def test_multi_app_coverage(self):
         self.assertEqual(check_coverage(self.declaration, self.index), [])
         self.index["Results"][0]["Images"].pop()
@@ -64,6 +77,12 @@ class CatalogTests(unittest.TestCase):
             "duplicate name": [app, dict(app)],
             "empty ids": [{**app, "ids": []}],
             "empty archs": [{**app, "archs": []}],
+            "empty id": [{**app, "ids": [""]}],
+            "blank id": [{**app, "ids": ["  "]}],
+            "empty single id": [{"name": "tuna-os/one", "id": "", "archs": ["amd64"]}],
+            "non-string id": [{**app, "ids": [None]}],
+            "empty arch": [{**app, "archs": [""]}],
+            "non-string arch": [{**app, "archs": [None]}],
         }
         for label, apps in bad.items():
             with self.subTest(label):
