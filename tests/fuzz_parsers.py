@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Seeded, stdlib-only fuzz harness for the AppStream, OCI and catalog parsers.
+
+Usage: python3 tests/fuzz_parsers.py [--iterations N] [--seed S]
+
+A deterministic corpus plus seeded mutations is fed to _parse_appdata,
+screenshot_count, read_oci_layout, check_entry_contract, check_coverage and
+check_readme. Only the documented exceptions may escape; anything else (or any
+DTD / entity expansion) is a failure. Also run by tests/test_fuzz_parsers.py.
+"""
+
+import argparse
+import copy
+import importlib.util
+import json
+import random
+import re
+import sys
+import tempfile
+from pathlib import Path
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import catalog  # noqa: E402
+from oci import RegistryError  # noqa: E402
+
+ALLOWED = (ValueError, RegistryError, FileNotFoundError, json.JSONDecodeError)
+
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+enrich = _load("enrich_index", "enrich-index.py")
+update = _load("update_index", "update-index.py")
+
+XML_CORPUS = [
+    b"",
+    b"<component/>",
+    b"<components><component><screenshots><screenshot/><screenshot/></screenshots>"
+    b"</component></components>",
+    b'<?xml version="1.0" encoding="UTF-8"?><components/>',
+    b'<?xml version="1.0" encoding="UTF-16"?><components/>',
+    b'<?xml version="1.0" encoding="bogus"?><components/>',
+    b"\xff\xfe<\x00c\x00/\x00>\x00",
+    b"\xef\xbb\xbf<components/>",
+    b"<a><b></a></b>",
+    b"<a>&undefined;</a>",
+    b"<a>&#0;</a>",
+    b"<a>&#xFFFFFFFF;</a>",
+    b'<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>',
+    b'<!DOCTYPE a SYSTEM "file:///etc/passwd"><a/>',
+    b'<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>',
+    b'<!DOCTYPE l [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+    b"<l>&b;&b;&b;</l>",
+    b"<a " + b'x="1" ' * 50 + b"/>",
+    b"<a>" * 200 + b"</a>" * 200,
+    b"\x00\x01\x02",
+    "<components>é\U0001f41f</components>".encode(),
+]
+
+LABELS_CORPUS = [
+    {},
+    {"org.flatpak.ref": "app/org.x.A/x86_64/stable"},
+    {
+        "org.flatpak.ref": "app/org.x.A/x86_64/stable",
+        "org.flatpak.commit": "a" * 64,
+        "org.flatpak.timestamp": "1",
+        "org.flatpak.installed-size": "10",
+        "org.flatpak.download-size": "5",
+    },
+    {"org.flatpak.ref": None},
+    {"org.flatpak.ref": 5},
+    {"org.flatpak.ref": ""},
+    {"org.flatpak.ref": "a/b/c/d/e", "org.flatpak.commit": ["x"]},
+    {"org.flatpak.ref": "app//x86_64/", "org.flatpak.installed-size": "٣"},
+    {"org.flatpak.ref": "app/x/y/z", "org.flatpak.installed-size": "-1"},
+]
+
+DECLARATION = {
+    "apps": [
+        {"name": "tuna-os/a", "ids": ["org.x.A", "org.x.B"], "archs": ["amd64", "arm64"]},
+        {"name": "tuna-os/b", "id": "org.x.C", "archs": ["amd64"]},
+    ]
+}
+INDEX = {
+    "Results": [
+        {
+            "Name": "tuna-os/a",
+            "Images": [
+                {
+                    "Architecture": "amd64",
+                    "Labels": {"org.flatpak.ref": "app/org.x.A/x86_64/stable"},
+                }
+            ],
+        }
+    ]
+}
+README = (
+    "# R\n\n## Available apps\n\n- `flatpak install tuna-os org.x.A`\n"
+    "- `flatpak install tuna-os org.x.B`\n\n## Other\n"
+)
+
+JUNK = [None, 0, -1, 2**70, 1.5, "", "x", "app/a/b/c", [], {}, [None], {"a": 1}, True]
+XML_SNIPPETS = [b"<", b">", b"&", b"&x;", b"<!DOCTYPE a>", b"\x00", b"\xff", b"]]>", b"<!--"]
+MD_SNIPPETS = ["\n## ", "`", "flatpak install tuna-os ", "## Available apps\n", "\x00", "é"]
+
+
+def mutate_bytes(rng, data, snippets):
+    data = bytearray(data)
+    for _ in range(rng.randint(1, 4)):
+        op = rng.randrange(4)
+        pos = rng.randint(0, len(data))
+        if op == 0 and data:
+            del data[min(pos, len(data) - 1)]
+        elif op == 1:
+            data[pos:pos] = rng.choice(snippets)
+        elif op == 2:
+            data[pos:pos] = bytes(rng.randrange(256) for _ in range(rng.randint(1, 4)))
+        elif data:
+            data[min(pos, len(data) - 1)] ^= 1 << rng.randrange(8)
+    return bytes(data)
+
+
+def mutate_json(value, rng, depth=0):
+    """Replace, drop or recurse into a random node of a JSON-like value."""
+    if isinstance(value, dict) and value and depth < 6 and rng.random() < 0.7:
+        key = rng.choice(list(value))
+        if rng.random() < 0.2:
+            del value[key]
+        else:
+            value[key] = mutate_json(value[key], rng, depth + 1)
+        return value
+    if isinstance(value, list) and value and depth < 6 and rng.random() < 0.7:
+        i = rng.randrange(len(value))
+        value[i] = mutate_json(value[i], rng, depth + 1)
+        return value
+    return copy.deepcopy(rng.choice(JUNK))
+
+
+class Failure(Exception):
+    """An undocumented exception, or a DTD accepted."""
+
+
+def guarded(label, sample, func, *args):
+    """Call func; allowed exceptions are fine, any other is a Failure."""
+    try:
+        return func(*args)
+    except ALLOWED:
+        return None
+    except Exception as exc:  # noqa: BLE001
+        raise Failure(
+            f"{label}: {type(exc).__name__}: {exc}\n  input: {sample!r:.300}"
+        ) from exc
+
+
+def fuzz_xml(data):
+    result = guarded("screenshot_count", data, enrich.screenshot_count, data)
+    if result is not None and not isinstance(result, int):
+        raise Failure(f"screenshot_count returned {result!r} for {data!r:.200}")
+    try:
+        enrich._parse_appdata(data)
+    except (ElementTree.ParseError, enrich.expat.ExpatError, LookupError, *ALLOWED):
+        pass
+    except Exception as exc:  # noqa: BLE001
+        raise Failure(
+            f"_parse_appdata: {type(exc).__name__}: {exc}\n  input: {data!r:.300}"
+        ) from exc
+    else:
+        visible = re.sub(rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>", b"", data, flags=re.S)
+        if b"<!DOCTYPE" in visible or b"<!ENTITY" in visible:
+            raise Failure(f"DOCTYPE accepted by _parse_appdata: {data!r:.300}")
+
+
+def fuzz_labels(labels, arch):
+    try:
+        update.check_entry_contract(labels, arch)
+    except ALLOWED:
+        pass
+    except Exception as exc:  # noqa: BLE001
+        raise Failure(
+            f"check_entry_contract: {type(exc).__name__}: {exc}\n  input: {labels!r:.300}"
+        ) from exc
+
+
+def fuzz_catalog(declaration, index, readme):
+    for label, func, args in (
+        ("check_coverage", catalog.check_coverage, (declaration, index)),
+        ("check_readme", catalog.check_readme, (declaration, readme)),
+    ):
+        result = guarded(label, (declaration, index, readme), func, *args)
+        if result is not None and not (
+            isinstance(result, list) and all(isinstance(e, str) for e in result)
+        ):
+            raise Failure(f"{label} returned non-error-list {result!r:.200}")
+
+
+def fuzz_layout(index_json, manifest_json, config_json):
+    """index_json/manifest_json/config_json are raw bytes or None (file absent)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        oci = Path(tmp)
+        blobs = oci / "blobs" / "sha256"
+        blobs.mkdir(parents=True)
+        if index_json is not None:
+            (oci / "index.json").write_bytes(index_json)
+        if manifest_json is not None:
+            (blobs / "m").write_bytes(manifest_json)
+        if config_json is not None:
+            (blobs / "c").write_bytes(config_json)
+        guarded("read_oci_layout", (index_json, manifest_json, config_json),
+                update.read_oci_layout, oci)
+
+
+def good_layout():
+    index = {"manifests": [{"digest": "sha256:m"}]}
+    manifest = {"config": {"digest": "sha256:c"}}
+    config = {"architecture": "amd64", "config": {"Labels": {}}}
+    return index, manifest, config
+
+
+def run(iterations, seed):
+    rng = random.Random(seed)
+    failures = []
+
+    def attempt(func, *args):
+        try:
+            func(*args)
+        except Failure as exc:
+            failures.append(str(exc))
+
+    for data in XML_CORPUS:
+        attempt(fuzz_xml, data)
+    for labels in LABELS_CORPUS:
+        for arch in ("amd64", "arm64", "", None, 5):
+            attempt(fuzz_labels, labels, arch)
+    attempt(fuzz_catalog, DECLARATION, INDEX, README)
+
+    for _ in range(iterations):
+        kind = rng.randrange(4)
+        if kind == 0:
+            attempt(fuzz_xml, mutate_bytes(rng, rng.choice(XML_CORPUS), XML_SNIPPETS))
+        elif kind == 1:
+            base = {"org.flatpak.ref": "app/a/x86_64/s", **rng.choice(LABELS_CORPUS)}
+            labels = mutate_json(base, rng)
+            attempt(fuzz_labels, labels, rng.choice(["amd64", "arm64", "", None, 5]))
+        elif kind == 2:
+            decl = mutate_json(copy.deepcopy(DECLARATION), rng)
+            index = mutate_json(copy.deepcopy(INDEX), rng)
+            readme = mutate_bytes(rng, README.encode(), [s.encode() for s in MD_SNIPPETS])
+            attempt(fuzz_catalog, decl, index, readme.decode("utf-8", "replace"))
+        else:
+            parts = [mutate_json(p, rng) if rng.random() < 0.5 else p for p in good_layout()]
+            raw = [json.dumps(p).encode() for p in parts]
+            if rng.random() < 0.3:
+                raw[rng.randrange(3)] = mutate_bytes(rng, raw[0], XML_SNIPPETS)
+            if rng.random() < 0.15:
+                raw[rng.randrange(3)] = None
+            attempt(fuzz_layout, *raw)
+    return failures
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--iterations", type=int, default=1000)
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args(argv)
+    failures = run(args.iterations, args.seed)
+    unique = sorted(set(failures))
+    for failure in unique:
+        print("FAIL:", failure, file=sys.stderr)
+    print(f"{args.iterations} iterations, seed {args.seed}: "
+          f"{len(failures)} failures ({len(unique)} unique)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

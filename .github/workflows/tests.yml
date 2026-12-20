@@ -37,6 +37,7 @@ jobs:
         with:
           python-version: "3.15"
       - run: python3 -m unittest discover -s tests -v
+      - run: python3 tests/fuzz_parsers.py --iterations 1000
 
   catalog:
     runs-on: ubuntu-latest

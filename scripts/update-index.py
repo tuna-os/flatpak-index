@@ -74,19 +74,35 @@ def read_oci_layout(oci_dir):
     if not index_path.exists():
         raise FileNotFoundError(f"index.json not found in {oci_dir}")
 
-    manifests = json.loads(index_path.read_text()).get("manifests", [])
+    index = json.loads(index_path.read_text())
+    manifests = index.get("manifests", []) if isinstance(index, dict) else None
+    if not isinstance(manifests, list):
+        raise ValueError(f"Malformed manifests in {index_path}")
     if not manifests:
         raise ValueError(f"No manifests listed in {index_path}")
 
-    manifest_digest = manifests[0]["digest"]
+    manifest_digest = _digest(manifests[0], index_path)
     blobs = oci_dir / "blobs" / "sha256"
     manifest = json.loads((blobs / manifest_digest.split(":")[-1]).read_text())
-    config = json.loads((blobs / manifest["config"]["digest"].split(":")[-1]).read_text())
+    config_ref = manifest.get("config") if isinstance(manifest, dict) else None
+    config_digest = _digest(config_ref, "manifest")
+    config = json.loads((blobs / config_digest.split(":")[-1]).read_text())
+    if not isinstance(config, dict):
+        raise ValueError("Malformed image config: not an object")
     return manifest_digest, config
+
+
+def _digest(descriptor, where):
+    digest = descriptor.get("digest") if isinstance(descriptor, dict) else None
+    if not isinstance(digest, str) or not digest.split(":")[-1].isalnum():
+        raise ValueError(f"Malformed descriptor digest in {where}")
+    return digest
 
 
 def check_entry_contract(labels, architecture):
     """Raise ValueError if the audit would reject an entry with these labels."""
+    if not isinstance(labels, dict):
+        raise ValueError("Entry rejected by the index contract: labels must be an object")
     problems = []
     if not COMMIT_PATTERN.match(str(labels.get("org.flatpak.commit", ""))):
         problems.append("org.flatpak.commit must be 64 lowercase hex characters")
@@ -96,11 +112,12 @@ def check_entry_contract(labels, architecture):
         value = str(labels.get(name, ""))
         if not (value.isascii() and value.isdigit() and int(value) > 0):
             problems.append(f"{name} must be a positive integer")
-    ref = labels["org.flatpak.ref"].split("/")
+    raw_ref = labels.get("org.flatpak.ref")
+    ref = (raw_ref if isinstance(raw_ref, str) else "").split("/")
     expected_arch = ARCHES.get(architecture, architecture)
     if len(ref) != 4 or ref[0] != "app" or not ref[1] or not ref[3]:
         problems.append(
-            f"org.flatpak.ref {labels['org.flatpak.ref']!r} is not app/<id>/<arch>/<branch>"
+            f"org.flatpak.ref {raw_ref!r} is not app/<id>/<arch>/<branch>"
         )
     elif ref[2] != expected_arch:
         problems.append(
