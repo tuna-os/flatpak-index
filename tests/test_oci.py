@@ -256,9 +256,9 @@ class MalformedResponseTests(unittest.TestCase):
 
     def test_token_not_json(self):
         reg = oci.Registry("https://ghcr.io")
-        with patch.object(oci, "_curl", return_value=b"<html>"):
-            with self.assertRaises(oci.RegistryError):
-                reg._auth_header("tuna-os/demo")
+        with patch.object(oci, "_curl", return_value=b"<html>"), \
+                self.assertRaises(oci.RegistryError):
+            reg._auth_header("tuna-os/demo")
 
 
 if __name__ == "__main__":
