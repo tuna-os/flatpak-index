@@ -48,6 +48,19 @@ def make_index(*images):
 
 
 class EnrichTests(unittest.TestCase):
+    def test_colonless_digest_is_rejected(self):
+        for bad in ("latest", None):
+            index = make_index({"Digest": bad, "Architecture": "amd64", "Labels": {}})
+            registry = FakeRegistry()
+            errors = []
+            updated, problems, _ = enrich_index.enrich(
+                index, registry, verbose=False, registry_errors=errors
+            )
+            self.assertEqual(updated, 0)
+            self.assertEqual(len(problems), 1)
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(registry.calls, [])
+
     def test_adds_missing_appstream_labels(self):
         index = make_index({"Digest": "sha256:aaa", "Architecture": "amd64", "Labels": {}})
         registry = FakeRegistry(

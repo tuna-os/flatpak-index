@@ -37,7 +37,12 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from oci import APPSTREAM_LABELS, Registry, RegistryError, filter_labels  # noqa: E402
+from oci import (  # noqa: E402
+    APPSTREAM_LABELS,
+    Registry,
+    RegistryError,
+    filter_labels,
+)
 
 APPDATA_LABEL = "org.freedesktop.appstream.appdata"
 # The registry the published images live in. An index names its own registry
@@ -123,6 +128,9 @@ def enrich(index_data, registry, verbose=True, registry_errors=None):
             digest = image["Digest"]
             label = f"{repository} ({image.get('Architecture', '?')})"
             try:
+                # A colonless value is a tag, which would skip digest verification.
+                if not isinstance(digest, str) or ":" not in digest:
+                    raise RegistryError(f"index Digest is not a digest reference: {digest!r}")
                 registry_labels = filter_labels(registry.image_labels(repository, digest))
             except RegistryError as error:
                 message = f"{label}: could not read labels -- {error}"
