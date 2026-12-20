@@ -105,7 +105,8 @@ def screenshot_count(appdata):
     """
     try:
         root = _parse_appdata(appdata)
-    except (ElementTree.ParseError, expat.ExpatError):
+    except (ElementTree.ParseError, expat.ExpatError, LookupError):
+        # LookupError: the XML declaration named an encoding Python lacks.
         return None
     return len(root.findall(".//screenshot"))
 
