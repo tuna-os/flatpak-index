@@ -13,7 +13,10 @@ def declared_apps(declaration):
     for app in declaration["apps"]:
         name = app["name"]
         ids = set(app["ids"] if "ids" in app else [app["id"]])
-        if name in apps or not ids or not app["archs"]:
+        archs = app["archs"]
+        if (name in apps or not ids or not archs
+                or not all(isinstance(i, str) and i.strip() for i in ids)
+                or not all(isinstance(a, str) and a.strip() for a in archs)):
             raise ValueError(f"invalid or duplicate declaration: {name}")
         apps[name] = (ids, set(app["archs"]))
     return apps
@@ -45,9 +48,14 @@ def check_coverage(declaration, index):
             errors.append(f"undeclared registry entry: {name}")
             continue
         ids, _ = apps[name]
-        for image in entry.get("Images", []):
+        for image in entry.get("Images") or []:
+            if not isinstance(image, dict):
+                errors.append(f"{name}: invalid image entry {image!r}")
+                continue
             arch = image.get("Architecture")
-            ref = (image.get("Labels") or {}).get("org.flatpak.ref", "").split("/")
+            labels = image.get("Labels")
+            ref = labels.get("org.flatpak.ref") if isinstance(labels, dict) else None
+            ref = (ref if isinstance(ref, str) else "").split("/")
             if (len(ref) != 4 or ref[0] != "app" or ref[1] not in ids
                     or ref[2] != ARCHES.get(arch, arch) or not ref[3]):
                 errors.append(f"{name}: invalid or undeclared ref {'/'.join(ref)!r}")
