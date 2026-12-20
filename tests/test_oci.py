@@ -69,6 +69,25 @@ class CurlTests(unittest.TestCase):
         self.assertEqual(mock_run.call_count, 3)
         self.assertEqual(mock_sleep.call_count, 2)
 
+    @patch("time.sleep")
+    @patch("subprocess.run")
+    def test_curl_retries_on_empty_stdout_with_rc0(self, mock_run, mock_sleep):
+        mock_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"  \n", stderr=b""),
+            MagicMock(returncode=0, stdout=b"{}", stderr=b""),
+        ]
+        self.assertEqual(oci._curl("https://x/y"), b"{}")
+        self.assertEqual(mock_run.call_count, 2)
+        mock_sleep.assert_called_once_with(1)
+
+    @patch("time.sleep")
+    @patch("subprocess.run")
+    def test_curl_empty_stdout_rc0_exhausts_attempts(self, mock_run, mock_sleep):
+        mock_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
+        with self.assertRaises(oci.RegistryError):
+            oci._curl("https://x/y", attempts=2)
+        self.assertEqual(mock_run.call_count, 2)
+
 
 class RegistryTests(unittest.TestCase):
     def test_init_parses_host(self):
@@ -92,6 +111,12 @@ class RegistryTests(unittest.TestCase):
         header2 = reg._auth_header("tuna-os/letters")
         self.assertEqual(header2, "Authorization: Bearer bearer-123")
         mock_curl.assert_called_once()
+
+    @patch.object(oci, "_curl")
+    def test_auth_header_access_token_fallback(self, mock_curl):
+        mock_curl.return_value = json.dumps({"access_token": "acc-1"}).encode("utf-8")
+        reg = oci.Registry("https://ghcr.io")
+        self.assertEqual(reg._auth_header("tuna-os/x"), "Authorization: Bearer acc-1")
 
     @patch.object(oci, "_curl")
     def test_auth_header_missing_token_raises(self, mock_curl):
