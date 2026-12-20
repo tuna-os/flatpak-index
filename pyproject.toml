@@ -1,0 +1,7 @@
+# Mutation testing: `pip install mutmut` then `mutmut run && mutmut results`.
+# Only the importable modules are targeted; the hyphen-named scripts
+# (update-index.py, enrich-index.py) cannot be imported by mutmut 3.x.
+[tool.mutmut]
+paths_to_mutate = ["scripts/oci.py", "scripts/catalog.py"]
+tests_dir = ["tests/"]
+runner = "python3 -m unittest discover -s tests"

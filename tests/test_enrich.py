@@ -664,6 +664,20 @@ class EnrichIndexTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()), before)
             self.assertEqual(path.read_text(), "{}\n")
 
+    def test_write_index_atomic_preserves_mode(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "index.json"
+            path.write_text("{}\n")
+            path.chmod(0o640)
+            enrich_index.write_index_atomic(path, {"a": 1})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+
+    def test_write_index_atomic_creates_missing_destination(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "index.json"
+            enrich_index.write_index_atomic(path, {"a": 1})
+            self.assertEqual(json.loads(path.read_text()), {"a": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
