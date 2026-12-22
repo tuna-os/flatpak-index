@@ -81,7 +81,7 @@ def write_oci_layout(directory, labels, architecture="amd64"):
         "layers": [],
     }
     manifest_bytes = json.dumps(manifest).encode()
-    manifest_digest = "sha256:" + "m" * 64
+    manifest_digest = "sha256:" + "d" * 64
     (blobs / manifest_digest.split(":")[1]).write_bytes(manifest_bytes)
 
     (directory / "index.json").write_text(
@@ -256,6 +256,42 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             update_index.read_oci_layout(oci_dir)
         self.assertIn("No manifests listed", str(caught.exception))
+
+    def test_read_oci_layout_rejects_non_sha256_or_malformed_digests(self):
+        good = "sha256:" + "a" * 64
+        bad_digests = (
+            "sha512:mani",
+            "md5:cfgx",
+            "sha512:" + "a" * 128,
+            "md5:" + "a" * 64,
+            "a" * 64,
+            "sha256:" + "a" * 63,
+            "sha256:" + "a" * 65,
+            "sha256:" + "A" * 64,
+            "sha256:" + "g" * 64,
+            good + "\n",
+        )
+        config = json.dumps({"architecture": "amd64"})
+        for number, bad in enumerate(bad_digests):
+            for where, manifest_digest, config_digest in (
+                ("index.json", bad, "sha256:" + "c" * 64),
+                ("manifest", good, bad),
+            ):
+                with self.subTest(digest=bad, where=where):
+                    # The blobs exist under the bad name, so only digest
+                    # validation can stop the layout from being accepted.
+                    oci_dir = self.tmp / f"bad-digest-{number}-{where}"
+                    blobs = oci_dir / "blobs" / "sha256"
+                    blobs.mkdir(parents=True)
+                    (oci_dir / "index.json").write_text(
+                        json.dumps({"manifests": [{"digest": manifest_digest}]})
+                    )
+                    (blobs / config_digest.split(":")[-1]).write_text(config)
+                    (blobs / manifest_digest.split(":")[-1]).write_text(
+                        json.dumps({"config": {"digest": config_digest}})
+                    )
+                    with self.assertRaisesRegex(ValueError, f"digest in .*{where}"):
+                        update_index.read_oci_layout(oci_dir)
 
 
 class MainTests(unittest.TestCase):

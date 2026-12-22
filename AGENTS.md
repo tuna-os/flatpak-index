@@ -53,6 +53,8 @@ being published. Do not narrow that tuple.
 `update-index.py` can't import `oci.py` (see below), so this is two
 declarations of one invariant. `tests/test_label_policy.py` pins them to each
 other — update both together, and let that test tell you if they've drifted.
+The digest rule (`_digest()` in `update-index.py`, `_validate_digest()` in `oci.py`) is
+duplicated and pinned the same way.
 
 ## Three copies of one script
 

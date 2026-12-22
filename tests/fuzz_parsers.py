@@ -101,6 +101,8 @@ INDEX = {
         }
     ]
 }
+MANIFEST_HEX = "d" * 64
+CONFIG_HEX = "c" * 64
 README = (
     "# R\n\n## Available apps\n\n- `flatpak install tuna-os org.x.A`\n"
     "- `flatpak install tuna-os org.x.B`\n\n## Other\n"
@@ -209,16 +211,16 @@ def fuzz_layout(index_json, manifest_json, config_json):
         if index_json is not None:
             (oci / "index.json").write_bytes(index_json)
         if manifest_json is not None:
-            (blobs / "m").write_bytes(manifest_json)
+            (blobs / MANIFEST_HEX).write_bytes(manifest_json)
         if config_json is not None:
-            (blobs / "c").write_bytes(config_json)
+            (blobs / CONFIG_HEX).write_bytes(config_json)
         guarded("read_oci_layout", (index_json, manifest_json, config_json),
                 update.read_oci_layout, oci)
 
 
 def good_layout():
-    index = {"manifests": [{"digest": "sha256:m"}]}
-    manifest = {"config": {"digest": "sha256:c"}}
+    index = {"manifests": [{"digest": f"sha256:{MANIFEST_HEX}"}]}
+    manifest = {"config": {"digest": f"sha256:{CONFIG_HEX}"}}
     config = {"architecture": "amd64", "config": {"Labels": {}}}
     return index, manifest, config
 

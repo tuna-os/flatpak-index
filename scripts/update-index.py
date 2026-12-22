@@ -93,9 +93,11 @@ def read_oci_layout(oci_dir):
 
 
 def _digest(descriptor, where):
+    # Same rule as _validate_digest() in scripts/oci.py; tests/test_label_policy.py
+    # pins the two together.
     digest = descriptor.get("digest") if isinstance(descriptor, dict) else None
-    if not isinstance(digest, str) or not digest.split(":")[-1].isalnum():
-        raise ValueError(f"Malformed descriptor digest in {where}")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError(f"Unsupported or invalid sha256 digest in {where}: {digest!r}")
     return digest
 
 
