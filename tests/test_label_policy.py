@@ -22,6 +22,9 @@ of as an asymmetric publish/audit mismatch:
   software centres cannot render
 
 See tuna-os/flatpak-index#104.
+
+The digest rule (sha256 and 64 lowercase hex characters) is declared twice for
+the same reason, and is pinned here the same way.
 """
 
 import importlib.util
@@ -55,6 +58,40 @@ LABEL_CORPUS = (
     "org.opencontainers.image.created",
     "maintainer",
 )
+
+DIGEST_CORPUS = (
+    ("sha256:" + "a" * 64, True),
+    ("sha256:" + "0123456789abcdef" * 4, True),
+    ("sha256:" + "a" * 63, False),
+    ("sha256:" + "a" * 65, False),
+    ("sha256:" + "A" * 64, False),
+    ("sha256:" + "g" * 64, False),
+    ("sha256:" + "a" * 64 + "\n", False),
+    ("sha512:" + "a" * 128, False),
+    ("md5:" + "a" * 32, False),
+    ("a" * 64, False),
+    ("", False),
+    (None, False),
+    (5, False),
+)
+
+
+class DigestPolicyContractTests(unittest.TestCase):
+    def test_publisher_and_auditor_accept_the_same_digests(self):
+        def accepts(check, error, *args):
+            try:
+                check(*args)
+            except error:
+                return False
+            return True
+
+        for digest, valid in DIGEST_CORPUS:
+            with self.subTest(digest=digest):
+                publisher = accepts(
+                    update_index._digest, ValueError, {"digest": digest}, "test"
+                )
+                auditor = accepts(oci._validate_digest, oci.RegistryError, digest)
+                self.assertEqual((publisher, auditor), (valid, valid))
 
 
 class LabelPolicyContractTests(unittest.TestCase):
