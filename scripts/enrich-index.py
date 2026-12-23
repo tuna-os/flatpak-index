@@ -111,13 +111,12 @@ def screenshot_count(appdata):
     return len(root.findall(".//screenshot"))
 
 
-def enrich(index_data, registry, verbose=True, registry_errors=None):
+def enrich(index_data, registry, verbose=True):
     """Merge registry labels into every image entry.
 
     Returns (updated, problems, warnings). Problems are things that make an
-    entry wrong; warnings are things that make it look bad. When ``registry_errors``
-    is a list, each registry read failure is appended to it so the caller can
-    refuse to write a partially reconciled index.
+    entry wrong; warnings are things that make it look bad. Changes are staged in
+    ``index_data`` only, so the caller must not write it when there are problems.
     """
     updated = 0
     problems = []
@@ -134,10 +133,7 @@ def enrich(index_data, registry, verbose=True, registry_errors=None):
                     raise RegistryError(f"index Digest is not a digest reference: {digest!r}")
                 registry_labels = filter_labels(registry.image_labels(repository, digest))
             except RegistryError as error:
-                message = f"{label}: could not read labels -- {error}"
-                problems.append(message)
-                if registry_errors is not None:
-                    registry_errors.append(message)
+                problems.append(f"{label}: could not read labels -- {error}")
                 continue
 
             missing = [name for name in APPSTREAM_LABELS if name not in registry_labels]
@@ -243,8 +239,7 @@ def main():
     registry = Registry(named_registry, token=args.token)
 
     print(f"Reading labels from {index_data['Registry']}")
-    registry_errors = []
-    updated, problems, warnings = enrich(index_data, registry, registry_errors=registry_errors)
+    updated, problems, warnings = enrich(index_data, registry)
 
     for warning in warnings:
         print(f"  ~ {warning}", file=sys.stderr)
@@ -259,11 +254,11 @@ def main():
         print("\nIndex is up to date with the registry.")
         return 0
 
-    if registry_errors:
+    if problems:
         print(
-            f"\nSkipped write: {len(registry_errors)} registry error(s) left "
-            f"reconciliation incomplete. Re-run once they clear so the whole "
-            f"index updates atomically."
+            f"\nSkipped write: {len(problems)} problem(s) left reconciliation "
+            f"incomplete. Re-run once they are fixed so the whole index updates "
+            f"atomically."
         )
     elif updated:
         write_index_atomic(args.index_file, index_data)

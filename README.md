@@ -331,7 +331,8 @@ as a bare application ID with an "Unknown" licence and no screenshots.
   [`check-metadata.yml`](.github/workflows/check-metadata.yml).
 - **Repair an index in place:** `./scripts/enrich-index.py <index-file>`
   reads labels from the registry and writes them back. It only touches listed
-  digests, which keeps the set of published images unchanged.
+  digests, which keeps the set of published images unchanged. If any image has
+  a registry or metadata problem (a `!` line), it writes nothing and exits `1`.
 - **Provenance admission:** the [evaluation](docs/PROVENANCE-ADMISSION.md)
   describes the proposed gate and its current limits. The production publisher
   does not enforce it yet.
