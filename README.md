@@ -8,13 +8,16 @@
 
 **If you added this remote before, move your apps.** An app that you installed
 from this remote gets no more updates. That includes security fixes. Install
-each app from FlatPark if FlatPark has it. Then remove this remote.
+each app from FlatPark if FlatPark has it. For the others, see the current home
+of each app in the [frozen catalogue](#available-apps). If an app has no known
+home, uninstall it, or keep it and accept that it gets no updates. When no app
+from this remote is left, remove the remote.
 
 ```bash
 # The apps with the origin "tuna-os" are the frozen ones.
 flatpak list --app --columns=application,origin
 flatpak remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
-# Do this for each of those apps. Flatpak keeps the data of the app.
+# Do this for each of those apps that is on FlatPark. Flatpak keeps the data of the app.
 flatpak uninstall org.tunaos.tavern
 flatpak install flatpark org.tunaos.tavern
 # Flatpak refuses this while an app from the remote is installed.
@@ -45,26 +48,29 @@ Never post account credentials or API keys in issues or pull requests.
 
 ## Available apps
 
-These are the apps frozen in the retired remote, listed for existing installs only. New installs should use [FlatPark](https://dl.flatpark.org/flatpark.flatpakrepo).
+This is the frozen catalogue of the retired remote. Get each app from its
+**current home**, not from the frozen command, which stays here only as a record
+of what the remote serves. Homes were checked on 2026-12-23; look on
+[FlatPark](https://flatpark.org/apps/) for newer listings.
 
-| App | Install |
-|-----|---------|
-| Letters | `flatpak install tuna-os org.tunaos.letters` |
-| Tables | `flatpak install tuna-os org.tunaos.tables` |
-| Decks | `flatpak install tuna-os org.tunaos.decks` |
-| Mariner | `flatpak install tuna-os org.tunaos.mariner` |
-| Dualcut | `flatpak install tuna-os org.tunaos.dualcut` |
-| Mandelbrot | `flatpak install tuna-os org.tunaos.mandelbrot` |
-| Tavern | `flatpak install tuna-os org.tunaos.tavern` |
-| Compass | `flatpak install tuna-os org.tunaos.compass` |
-| Quickcast | `flatpak install tuna-os org.tunaos.Quickcast` |
-| BlueShell | `flatpak install tuna-os org.tunaos.blueshell` |
-| Ghostty | `flatpak install tuna-os com.mitchellh.ghostty` |
-| Installer (bootc-installer) | `flatpak install tuna-os org.bootcinstaller.Installer` |
-| Installer (KDE) | `flatpak install tuna-os org.tunaos.InstallerKde` |
-| Installer (Niri) | `flatpak install tuna-os org.tunaos.InstallerNiri` |
-| Installer (COSMIC) | `flatpak install tuna-os org.tunaos.InstallerCosmic` |
-| Installer (XFCE) | `flatpak install tuna-os org.tunaos.InstallerXfce` |
+| App | Current home | Frozen command (historical, do not use) |
+|-----|--------------|------------------------------------------|
+| Letters | [FlatPark](https://flatpark.org/apps/org.tunaos.letters/) (x86_64); aarch64 bundle in [releases](https://github.com/tuna-os/gtk-office-suite/releases/latest) | `flatpak install tuna-os org.tunaos.letters` |
+| Tables | [FlatPark](https://flatpark.org/apps/org.tunaos.tables/) (x86_64); aarch64 bundle in [releases](https://github.com/tuna-os/gtk-office-suite/releases/latest) | `flatpak install tuna-os org.tunaos.tables` |
+| Decks | [FlatPark](https://flatpark.org/apps/org.tunaos.decks/) (x86_64); aarch64 bundle in [releases](https://github.com/tuna-os/gtk-office-suite/releases/latest) | `flatpak install tuna-os org.tunaos.decks` |
+| Mariner | None known (not on FlatPark or Flathub) | `flatpak install tuna-os org.tunaos.mariner` |
+| Dualcut | [Release bundles](https://github.com/tuna-os/dualcut/releases/latest); deprecated in favour of [shrimply](https://github.com/soirihiroka/shrimply) | `flatpak install tuna-os org.tunaos.dualcut` |
+| Mandelbrot | Source in [gtk-office-suite](https://github.com/tuna-os/gtk-office-suite/tree/main/mandelbrot); not on FlatPark yet | `flatpak install tuna-os org.tunaos.mandelbrot` |
+| Tavern | [FlatPark](https://flatpark.org/apps/org.tunaos.tavern/) (x86_64) | `flatpak install tuna-os org.tunaos.tavern` |
+| Compass | [FlatPark](https://flatpark.org/apps/org.tunaos.compass/) (x86_64) | `flatpak install tuna-os org.tunaos.compass` |
+| Quickcast | [Release bundle](https://github.com/tuna-os/quickcast/releases/latest); not on FlatPark yet | `flatpak install tuna-os org.tunaos.Quickcast` |
+| BlueShell | [FlatPark](https://flatpark.org/apps/org.tunaos.blueshell/) | `flatpak install tuna-os org.tunaos.blueshell` |
+| Ghostty | [FlatPark](https://flatpark.org/apps/com.mitchellh.ghostty/) | `flatpak install tuna-os com.mitchellh.ghostty` |
+| Installer (bootc-installer) | [Release bundles](https://github.com/tuna-os/installer/releases/latest) | `flatpak install tuna-os org.bootcinstaller.Installer` |
+| Installer (KDE) | [TunaOS live ISOs](https://github.com/tuna-os/tunaOS); source in [tuna-os/installer](https://github.com/tuna-os/installer) | `flatpak install tuna-os org.tunaos.InstallerKde` |
+| Installer (Niri) | [TunaOS live ISOs](https://github.com/tuna-os/tunaOS); source in [tuna-os/installer](https://github.com/tuna-os/installer) | `flatpak install tuna-os org.tunaos.InstallerNiri` |
+| Installer (COSMIC) | [TunaOS live ISOs](https://github.com/tuna-os/tunaOS); source in [tuna-os/installer](https://github.com/tuna-os/installer) | `flatpak install tuna-os org.tunaos.InstallerCosmic` |
+| Installer (XFCE) | [TunaOS live ISOs](https://github.com/tuna-os/tunaOS); source in [tuna-os/installer](https://github.com/tuna-os/installer) | `flatpak install tuna-os org.tunaos.InstallerXfce` |
 
 > The installer frontends drive the [fisherman](https://github.com/projectbluefin/fisherman)
 > bootc backend. The matching TunaOS live ISOs include these frontends
@@ -386,8 +392,8 @@ when the registry has the metadata and reports it as a problem otherwise.
 ## Architecture
 
 ```
-User
-  │ flatpak remote-add https://tunaos.org/flatpak/tuna-os.flatpakrepo
+Existing install (added the remote before it was retired)
+  │ flatpak reads the frozen remote
   ▼
 tunaos.org (Cloudflare Worker + static assets)
   └── tuna-os.flatpakrepo     → points to oci+https://tunaos.org/flatpak
