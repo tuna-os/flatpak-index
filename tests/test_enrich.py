@@ -52,13 +52,9 @@ class EnrichTests(unittest.TestCase):
         for bad in ("latest", None):
             index = make_index({"Digest": bad, "Architecture": "amd64", "Labels": {}})
             registry = FakeRegistry()
-            errors = []
-            updated, problems, _ = enrich_index.enrich(
-                index, registry, verbose=False, registry_errors=errors
-            )
+            updated, problems, _ = enrich_index.enrich(index, registry, verbose=False)
             self.assertEqual(updated, 0)
             self.assertEqual(len(problems), 1)
-            self.assertEqual(len(errors), 1)
             self.assertEqual(registry.calls, [])
 
     def test_adds_missing_appstream_labels(self):
@@ -615,6 +611,73 @@ class EnrichIndexTests(unittest.TestCase):
             self.assertEqual(tmp_path.read_text(), original)
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    def run_repair(self, path, labels_by_repo, errors=None):
+        """Run main() in repair mode against a fake registry."""
+        registry = FakeRegistry(labels_by_repo, errors)
+        with (
+            patch.object(enrich_index, "Registry", return_value=registry),
+            patch("sys.argv", ["enrich-index.py", str(path)]),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return enrich_index.main()
+
+    def write_two_app_index(self, directory):
+        index = {
+            "Registry": "https://ghcr.io",
+            "Results": [
+                {"Name": name, "Images": [
+                    {"Architecture": "amd64", "Digest": "sha256:" + char * 64, "Labels": {}}
+                ]}
+                for name, char in (("app/one", "a"), ("app/two", "b"))
+            ],
+        }
+        path = Path(directory) / "index.json"
+        path.write_text(json.dumps(index))
+        return path
+
+    def test_main_late_problem_leaves_index_unchanged(self):
+        # The first image has a pending repair; a hard problem on a later image
+        # must keep that repair from being written on its own.
+        good = dict.fromkeys(enrich_index.APPSTREAM_LABELS, "icon")
+        good[enrich_index.APPDATA_LABEL] = APPDATA_OK
+        cases = {
+            "registry error": ({"app/one": good}, {"app/two": "404 Not Found"}),
+            "missing metadata": ({"app/one": good, "app/two": {}}, None),
+            "unparseable catalogue": (
+                {
+                    "app/one": good,
+                    "app/two": {**good, enrich_index.APPDATA_LABEL: APPDATA_BROKEN},
+                },
+                None,
+            ),
+        }
+        for name, (labels, errors) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                path = self.write_two_app_index(tmp)
+                before = path.read_bytes()
+                self.assertEqual(self.run_repair(path, labels, errors), 1)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_main_repair_applies_every_change_and_is_idempotent(self):
+        # app/two has no screenshots: a warning, which must not block the write.
+        one = dict.fromkeys(enrich_index.APPSTREAM_LABELS, "icon")
+        one[enrich_index.APPDATA_LABEL] = APPDATA_OK
+        two = {**one, enrich_index.APPDATA_LABEL: APPDATA_NO_SHOTS}
+        labels = {"app/one": one, "app/two": two}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_two_app_index(tmp)
+            self.assertEqual(self.run_repair(path, labels), 0)
+            repaired = path.read_bytes()
+            written = {
+                result["Name"]: result["Images"][0]["Labels"]
+                for result in json.loads(repaired)["Results"]
+            }
+            self.assertEqual(written, labels)
+            self.assertEqual(self.run_repair(path, labels), 0)
+            self.assertEqual(path.read_bytes(), repaired)
 
     def test_main_write_is_atomic_no_temp_left_behind(self):
         catalogue = (
