@@ -87,7 +87,9 @@ Flatpak 1.17 and later install a single image with no remote at all:
 flatpak install --image docker://ghcr.io/tuna-os/mariner:master
 ```
 
-Use this to test an image before it enters the index.
+Maintainers use this to test an image before a repair to the frozen index. It
+is not an install path for users: an app installed this way gets no updates
+from FlatPark.
 
 ## Verify a Repair to the Frozen Index (retired, maintainers only)
 

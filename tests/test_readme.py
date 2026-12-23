@@ -11,7 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-ROW = re.compile(r"^\| (?P<app>[^|]+?) \| `flatpak install tuna-os (?P<id>[^`]+)` \|$")
+ROW = re.compile(
+    r"^\| (?P<app>[^|]+?) \| (?P<home>[^|]+?) \| `flatpak install tuna-os (?P<id>[^`]+)` \|$"
+)
 
 # flatpak's own rule (common/flatpak-utils-base.c, flatpak_is_valid_name):
 # at least three dot-separated elements, each starting with a letter or
@@ -20,6 +22,7 @@ ELEMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 def available_apps():
+    """Return one (app, app ID, current home) tuple for each table row."""
     text = (ROOT / "README.md").read_text()
     section = text.split("## Available apps", 1)[1].split("\n## ", 1)[0]
     rows = []
@@ -29,7 +32,7 @@ def available_apps():
         match = ROW.match(line)
         if match is None:
             raise AssertionError(f"malformed Available apps row: {line!r}")
-        rows.append((match["app"], match["id"]))
+        rows.append((match["app"], match["id"], match["home"]))
     return rows
 
 
@@ -42,7 +45,7 @@ class AvailableAppsTests(unittest.TestCase):
         self.assertTrue(self.rows)
 
     def test_every_app_id_is_a_valid_flatpak_name(self):
-        for app, app_id in self.rows:
+        for app, app_id, _ in self.rows:
             with self.subTest(app=app):
                 self.assertLessEqual(len(app_id), 255)
                 elements = app_id.split(".")
@@ -51,15 +54,26 @@ class AvailableAppsTests(unittest.TestCase):
                     self.assertRegex(element, ELEMENT)
 
     def test_app_ids_are_unique(self):
-        ids = [app_id for _, app_id in self.rows]
+        ids = [app_id for _, app_id, _ in self.rows]
         self.assertEqual(len(ids), len(set(ids)))
 
     def test_compass_uses_its_own_id(self):
         # Compass publishes under the ID its manifest declares
         # (packaging/flatpak/org.tunaos.compass.yaml in tuna-os/compass).
         # The old com.vicinae.Vicinae row would install nothing.
-        self.assertIn(("Compass", "org.tunaos.compass"), self.rows)
-        self.assertNotIn("com.vicinae.Vicinae", [app_id for _, app_id in self.rows])
+        self.assertIn(("Compass", "org.tunaos.compass"), [row[:2] for row in self.rows])
+        self.assertNotIn("com.vicinae.Vicinae", [app_id for _, app_id, _ in self.rows])
+
+    def test_every_app_gives_its_current_home_or_says_there_is_none(self):
+        # The remote is frozen, so its own install command is not a home.
+        for app, app_id, home in self.rows:
+            with self.subTest(app=app):
+                if home.startswith("None known"):
+                    continue
+                self.assertRegex(home, r"\]\(https://[^)]+\)")
+                self.assertNotIn("tunaos.org/flatpak", home)
+                if "flatpark.org" in home:
+                    self.assertIn(f"(https://flatpark.org/apps/{app_id}/)", home)
 
 
 def publish_template():
