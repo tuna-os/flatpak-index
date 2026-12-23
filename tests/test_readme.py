@@ -123,13 +123,13 @@ class RetiredRemoteNoticeTests(unittest.TestCase):
 
     No new build reaches the index, so that machine gets no more updates for
     the apps it installed from here. The top of the README must say so, and
-    say how to leave, before the instructions that add the remote.
+    say how to leave, before the first section.
     """
 
     @classmethod
     def setUpClass(cls):
         text = (ROOT / "README.md").read_text()
-        cls.notice = text.split("Add this remote to install TunaOS Flatpaks:", 1)[0]
+        cls.notice = text.split("\n## ", 1)[0]
 
     def test_notice_says_that_updates_and_security_fixes_stop(self):
         self.assertIn("gets no more updates", self.notice)
@@ -137,6 +137,19 @@ class RetiredRemoteNoticeTests(unittest.TestCase):
 
     def test_notice_gives_the_command_that_removes_the_remote(self):
         self.assertIn("flatpak remote-delete tuna-os", self.notice)
+
+    def test_docs_add_the_retired_remote_only_in_retired_sections(self):
+        """A reader who lands on a section must not add the frozen remote."""
+        docs = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]
+        for path in sorted(docs):
+            for section in re.split(r"^## ", path.read_text(), flags=re.MULTILINE):
+                heading = section.split("\n", 1)[0]
+                for line in section.splitlines():
+                    if "remote-add" not in line or "tuna" not in line:
+                        continue
+                    with self.subTest(file=path.name, line=line.strip()):
+                        self.assertIn("(retired", heading)
+                        self.assertIn("\n> **Retired.**", section)
 
 
 if __name__ == "__main__":

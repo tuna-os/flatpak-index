@@ -386,8 +386,8 @@ when the registry has the metadata and reports it as a problem otherwise.
 ## Architecture
 
 ```
-User
-  │ flatpak remote-add https://tunaos.org/flatpak/tuna-os.flatpakrepo
+Existing install (added the remote before it was retired)
+  │ flatpak reads the frozen remote
   ▼
 tunaos.org (Cloudflare Worker + static assets)
   └── tuna-os.flatpakrepo     → points to oci+https://tunaos.org/flatpak
