@@ -112,6 +112,21 @@ class EntryContract(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 publish({**LABELS, "org.flatpak.installed-size": value})
 
+    def test_non_string_sizes_are_rejected(self):
+        for name in update_index.SIZE_LABELS:
+            for value in (5, True, None, ["5"]):
+                with (
+                    self.subTest(name=name, value=value),
+                    self.assertRaisesRegex(ValueError, name),
+                ):
+                    publish({**LABELS, name: value})
+
+    def test_string_positive_integer_sizes_pass_the_audit(self):
+        index = publish({**LABELS, **dict.fromkeys(update_index.SIZE_LABELS, "5")})
+        failures, coverage = audit(index, ["amd64"])
+        self.assertEqual(failures, [])
+        self.assertEqual(coverage, [])
+
     def test_wrong_arch_ref_is_rejected(self):
         labels = {**LABELS, "org.flatpak.ref": f"app/{APP_ID}/aarch64/stable"}
         with self.assertRaises(ValueError):
