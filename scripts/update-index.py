@@ -111,9 +111,14 @@ def check_entry_contract(labels, architecture):
     if not labels.get("org.flatpak.timestamp"):
         problems.append("org.flatpak.timestamp is missing")
     for name in SIZE_LABELS:
-        value = str(labels.get(name, ""))
-        if not (value.isascii() and value.isdigit() and int(value) > 0):
-            problems.append(f"{name} must be a positive integer")
+        value = labels.get(name)
+        if not (
+            isinstance(value, str)
+            and value.isascii()
+            and value.isdigit()
+            and int(value) > 0
+        ):
+            problems.append(f"{name} must be a string holding a positive integer")
     raw_ref = labels.get("org.flatpak.ref")
     ref = (raw_ref if isinstance(raw_ref, str) else "").split("/")
     expected_arch = ARCHES.get(architecture, architecture)
