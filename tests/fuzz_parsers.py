@@ -11,6 +11,7 @@ DTD / entity expansion) is a failure. Also run by tests/test_fuzz_parsers.py.
 
 import argparse
 import copy
+import hashlib
 import importlib.util
 import json
 import random
@@ -101,6 +102,7 @@ INDEX = {
         }
     ]
 }
+# Placeholders: fuzz_layout replaces them with the real digests of the blobs.
 MANIFEST_HEX = "d" * 64
 CONFIG_HEX = "c" * 64
 README = (
@@ -203,7 +205,19 @@ def fuzz_catalog(declaration, index, readme):
 
 
 def fuzz_layout(index_json, manifest_json, config_json):
-    """index_json/manifest_json/config_json are raw bytes or None (file absent)."""
+    """index_json/manifest_json/config_json are raw bytes or None (file absent).
+
+    The placeholder digests are relinked to the mutated bytes, so the fuzzing
+    gets past the digest check and reaches the parsing behind it.
+    """
+    config_hex, manifest_hex = CONFIG_HEX, MANIFEST_HEX
+    if config_json is not None:
+        config_hex = hashlib.sha256(config_json).hexdigest()
+    if manifest_json is not None:
+        manifest_json = manifest_json.replace(CONFIG_HEX.encode(), config_hex.encode())
+        manifest_hex = hashlib.sha256(manifest_json).hexdigest()
+    if index_json is not None:
+        index_json = index_json.replace(MANIFEST_HEX.encode(), manifest_hex.encode())
     with tempfile.TemporaryDirectory() as tmp:
         oci = Path(tmp)
         blobs = oci / "blobs" / "sha256"
@@ -211,9 +225,9 @@ def fuzz_layout(index_json, manifest_json, config_json):
         if index_json is not None:
             (oci / "index.json").write_bytes(index_json)
         if manifest_json is not None:
-            (blobs / MANIFEST_HEX).write_bytes(manifest_json)
+            (blobs / manifest_hex).write_bytes(manifest_json)
         if config_json is not None:
-            (blobs / CONFIG_HEX).write_bytes(config_json)
+            (blobs / config_hex).write_bytes(config_json)
         guarded("read_oci_layout", (index_json, manifest_json, config_json),
                 update.read_oci_layout, oci)
 
