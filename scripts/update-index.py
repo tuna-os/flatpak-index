@@ -32,6 +32,7 @@ to fail instead, so a build must ship metainfo before it is published at all.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -83,10 +84,10 @@ def read_oci_layout(oci_dir):
 
     manifest_digest = _digest(manifests[0], index_path)
     blobs = oci_dir / "blobs" / "sha256"
-    manifest = json.loads((blobs / manifest_digest.split(":")[-1]).read_text())
+    manifest = json.loads(_read_blob(blobs, manifest_digest))
     config_ref = manifest.get("config") if isinstance(manifest, dict) else None
     config_digest = _digest(config_ref, "manifest")
-    config = json.loads((blobs / config_digest.split(":")[-1]).read_text())
+    config = json.loads(_read_blob(blobs, config_digest))
     if not isinstance(config, dict):
         raise ValueError("Malformed image config: not an object")
     return manifest_digest, config
@@ -99,6 +100,15 @@ def _digest(descriptor, where):
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError(f"Unsupported or invalid sha256 digest in {where}: {digest!r}")
     return digest
+
+
+def _read_blob(blobs, digest):
+    """Return a blob's bytes, or raise ValueError if they do not hash to digest."""
+    body = (blobs / digest.split(":")[-1]).read_bytes()
+    actual = "sha256:" + hashlib.sha256(body).hexdigest()
+    if actual != digest:
+        raise ValueError(f"Digest mismatch: expected {digest}, got {actual}")
+    return body
 
 
 def check_entry_contract(labels, architecture):

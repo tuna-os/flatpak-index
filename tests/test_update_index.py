@@ -10,6 +10,7 @@ in the remote rendered in software centres as a bare application ID with an
 
 import base64
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -61,6 +62,10 @@ APPSTREAM_LABELS = {
 }
 
 
+def sha256_digest(payload):
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
 def write_oci_layout(directory, labels, architecture="amd64"):
     """Build a minimal OCI layout the publisher can read."""
     blobs = directory / "blobs" / "sha256"
@@ -72,7 +77,7 @@ def write_oci_layout(directory, labels, architecture="amd64"):
         "config": {"Labels": dict(labels)},
     }
     config_bytes = json.dumps(config).encode()
-    config_digest = "sha256:" + "c" * 64
+    config_digest = sha256_digest(config_bytes)
     (blobs / config_digest.split(":")[1]).write_bytes(config_bytes)
 
     manifest = {
@@ -81,7 +86,7 @@ def write_oci_layout(directory, labels, architecture="amd64"):
         "layers": [],
     }
     manifest_bytes = json.dumps(manifest).encode()
-    manifest_digest = "sha256:" + "d" * 64
+    manifest_digest = sha256_digest(manifest_bytes)
     (blobs / manifest_digest.split(":")[1]).write_bytes(manifest_bytes)
 
     (directory / "index.json").write_text(
@@ -273,9 +278,11 @@ class PublisherTests(unittest.TestCase):
         )
         config = json.dumps({"architecture": "amd64"})
         for number, bad in enumerate(bad_digests):
+            # The manifest blob matches its digest, so the bad config digest is reached.
+            manifest = json.dumps({"config": {"digest": bad}})
             for where, manifest_digest, config_digest in (
-                ("index.json", bad, "sha256:" + "c" * 64),
-                ("manifest", good, bad),
+                ("index.json", bad, bad),
+                ("manifest", sha256_digest(manifest.encode()), bad),
             ):
                 with self.subTest(digest=bad, where=where):
                     # The blobs exist under the bad name, so only digest
@@ -287,9 +294,7 @@ class PublisherTests(unittest.TestCase):
                         json.dumps({"manifests": [{"digest": manifest_digest}]})
                     )
                     (blobs / config_digest.split(":")[-1]).write_text(config)
-                    (blobs / manifest_digest.split(":")[-1]).write_text(
-                        json.dumps({"config": {"digest": config_digest}})
-                    )
+                    (blobs / manifest_digest.split(":")[-1]).write_text(manifest)
                     with self.assertRaisesRegex(ValueError, f"digest in .*{where}"):
                         update_index.read_oci_layout(oci_dir)
 
@@ -330,6 +335,43 @@ class MainTests(unittest.TestCase):
         self.assertEqual([r["Name"] for r in index["Results"]], ["tuna-os/example"])
         self.assertEqual(index["Results"][0]["Images"][0]["Tags"], ["latest"])
         self.assertIn("appstream=yes", output)
+
+    def assert_tampered_blob_rejected(self, digest, tampered):
+        """Overwrite the blob at a valid digest; main() must stop before using it."""
+        (self.oci_dir / "blobs" / "sha256" / digest.split(":")[1]).write_bytes(tampered)
+        with (
+            mock.patch.object(update_index, "build_image_entry") as build,
+            self.assertRaisesRegex(ValueError, f"Digest mismatch.*{digest}"),
+        ):
+            self.run_main()
+        build.assert_not_called()
+        self.assertFalse(self.index_file.exists())
+
+    def test_tampered_manifest_bytes_are_rejected(self):
+        digest = write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+        # The replacement manifest points at a config that is itself consistent,
+        # so only the manifest's own digest can expose the swap.
+        evil_dir = self.tmp / "evil"
+        evil = write_oci_layout(
+            evil_dir, {**FLATPAK_LABELS, "org.flatpak.ref": "app/evil/x86_64/stable"}
+        )
+        for blob in (evil_dir / "blobs" / "sha256").iterdir():
+            (self.oci_dir / "blobs" / "sha256" / blob.name).write_bytes(blob.read_bytes())
+        tampered = (evil_dir / "blobs" / "sha256" / evil.split(":")[1]).read_bytes()
+        self.assert_tampered_blob_rejected(digest, tampered)
+
+    def test_tampered_config_bytes_are_rejected(self):
+        digest = write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+        blobs = self.oci_dir / "blobs" / "sha256"
+        manifest = json.loads((blobs / digest.split(":")[1]).read_text())
+        config_digest = manifest["config"]["digest"]
+        config = json.loads((blobs / config_digest.split(":")[1]).read_text())
+        config["config"]["Labels"]["org.flatpak.ref"] = "app/evil/x86_64/stable"
+        self.assert_tampered_blob_rejected(config_digest, json.dumps(config).encode())
+
+    def test_blob_digest_is_checked_before_parsing(self):
+        digest = write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+        self.assert_tampered_blob_rejected(digest, b"not json")
 
     def test_registry_and_tags_options_reach_the_index(self):
         write_oci_layout(self.oci_dir, {**FLATPAK_LABELS, **APPSTREAM_LABELS})
