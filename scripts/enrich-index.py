@@ -38,6 +38,7 @@ from xml.etree import ElementTree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from oci import (  # noqa: E402
+    APPSTREAM_LABEL_PREFIX,
     APPSTREAM_LABELS,
     Registry,
     RegistryError,
@@ -103,12 +104,23 @@ def screenshot_count(appdata):
     i.e. potentially malicious catalogue -- which is a different problem from an
     app that simply ships no screenshots.
     """
+    if not isinstance(appdata, (str, bytes)):
+        return None
     try:
         root = _parse_appdata(appdata)
     except (ElementTree.ParseError, expat.ExpatError, LookupError):
         # LookupError: the XML declaration named an encoding Python lacks.
         return None
     return len(root.findall(".//screenshot"))
+
+
+def malformed_labels(labels, source):
+    """Describe each AppStream label in ``labels`` whose value is not a string."""
+    return [
+        f"{source} label {name} is not a string: {type(value).__name__}"
+        for name, value in sorted(labels.items())
+        if name.startswith(APPSTREAM_LABEL_PREFIX) and not isinstance(value, str)
+    ]
 
 
 def enrich(index_data, registry, verbose=True):
@@ -134,6 +146,14 @@ def enrich(index_data, registry, verbose=True):
                 registry_labels = filter_labels(registry.image_labels(repository, digest))
             except RegistryError as error:
                 problems.append(f"{label}: could not read labels -- {error}")
+                continue
+
+            # Label values come from JSON, so they can be any type.
+            malformed = malformed_labels(registry_labels, "registry") + malformed_labels(
+                image.get("Labels") or {}, "index"
+            )
+            if malformed:
+                problems.extend(f"{label}: {reason}" for reason in malformed)
                 continue
 
             missing = [name for name in APPSTREAM_LABELS if name not in registry_labels]
