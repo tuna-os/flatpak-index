@@ -70,30 +70,20 @@ action to this file and checks the deprecation notice.
 Historical copies exist as a vendored `.github/scripts/update-index.py` (for
 example in `tuna-os/docs` for manual repairs) or as the retired
 `update-flatpak-index` composite action in `tuna-os/.github`. That action
-holds a byte-identical synced copy of this file, not a second source of truth.
-Do not migrate new or existing apps onto `update-flatpak-index` — migrate them
-to FlatPark instead.
+holds a retired, frozen older copy of this file. It lacks later hardening made
+here, is left unchanged for pinned callers, and is not expected to match this
+file. Do not migrate new or existing apps onto `update-flatpak-index` — migrate
+them to FlatPark instead.
 
-The single source of truth is enforced by
-`flatpak-tooling-drift-check.yml` in `tuna-os/.github`, which runs weekly and:
+`flatpak-tooling-drift-check.yml` in `tuna-os/.github` was the historical guard
+that compared the copies. It is manually disabled and enforces nothing now.
 
-- treats `tuna-os/flatpak-index/scripts/update-index.py` as canonical, and
-  verifies `.github/actions/update-flatpak-index/update-index.py` is byte-identical
-  to it; and
-- classifies each flatpak-publishing repo as `migrated` (no local copy, uses the
-  shared `publish-flatpak.yml`), `in sync` (local copy byte-identical to canonical),
-  `drifted` (local copy differs — error), or `unwired` (no copy and no shared
-  tooling — error).
-
-An earlier revision drifted structurally (this copy at 146 lines, the action's
-at 118), and this file's "canonical" docstring was unchecked — the drift check
-treated the action copy as canonical instead. Both are now reconciled: the copies
-are byte-identical and the drift check verifies the link, so the docstring claim
-is backed by CI.
-
-When you change this file, keep the action copy in `tuna-os/.github` byte-identical
-— the drift check fails on any divergence. A fix landing in only one copy is the
-failure mode this arrangement invites.
+**Changes to `scripts/update-index.py` land only in this repository.** Do not
+sync them to `tuna-os/.github`, and do not report such a sync as a follow-up or
+after-merge step; it was declined in
+[tuna-os/.github#501](https://github.com/tuna-os/.github/issues/501). For
+frozen-index repairs, use the script or action from this repository at a
+reviewed full commit SHA.
 
 ## Checks
 

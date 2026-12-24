@@ -270,8 +270,8 @@ from the same commit (pinned to a full commit SHA) and edited only the caller's
 local index file. Registry login, upload, and the index commit stayed in the
 caller workflow. An authorized maintainer cut a release with a `publisher-vX.Y.Z`
 tag on a `main` commit. Existing publishers in the organization have stopped
-writes to this index. The `tuna-os/.github` copy is also marked retired, and its
-weekly drift check still compares that copy with this file. See
+writes to this index. The `tuna-os/.github` copy is retired and frozen, and is
+no longer kept in sync with this file. See
 [AGENTS.md](AGENTS.md#three-copies-of-one-script).
 
 ### 4. Set repo secrets (deprecated)
