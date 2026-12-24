@@ -214,6 +214,63 @@ class EnrichTests(unittest.TestCase):
         self.assertEqual(len(registry.calls), 2)
 
 
+class NonStringLabelTests(unittest.TestCase):
+    """Registry and index JSON may carry any JSON type as a label value."""
+
+    GOOD = {
+        "org.freedesktop.appstream.appdata": APPDATA_OK,
+        "org.freedesktop.appstream.icon-64": "icon64",
+        "org.freedesktop.appstream.icon-128": "icon128",
+    }
+
+    def cases(self):
+        """Yield (source, label name, index labels, registry labels)."""
+        for name in self.GOOD:
+            for value in (5, None, [], {}):
+                bad = {**self.GOOD, name: value}
+                for source, existing, published in (
+                    ("registry", {}, bad),
+                    ("index", bad, self.GOOD),
+                ):
+                    yield source, name, dict(existing), dict(published)
+
+    def test_enrich_reports_problem(self):
+        for source, name, existing, published in self.cases():
+            with self.subTest(source=source, existing=existing, published=published):
+                index = make_index(
+                    {"Digest": "sha256:aaa", "Architecture": "amd64", "Labels": dict(existing)}
+                )
+                registry = FakeRegistry(labels_by_repo={"app/one": published})
+                updated, problems, _ = enrich_index.enrich(index, registry, verbose=False)
+                self.assertEqual(updated, 0)
+                self.assertEqual(len(problems), 1)
+                self.assertIn(f"{source} label {name} is not a string", problems[0])
+                self.assertEqual(index["Results"][0]["Images"][0]["Labels"], existing)
+
+    def test_main_returns_1_without_writing(self):
+        for source, _name, existing, published in self.cases():
+            with self.subTest(source=source, existing=existing, published=published):
+                index = make_index(
+                    {"Digest": "sha256:aaa", "Architecture": "amd64", "Labels": existing}
+                )
+                index["Registry"] = enrich_index.EXPECTED_REGISTRY
+                for flags in ([], ["--check"]):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        path = Path(tmp) / "index.json"
+                        path.write_text(json.dumps(index))
+                        before = path.read_bytes()
+                        with (
+                            patch.object(
+                                enrich_index.Registry, "image_labels", return_value=published
+                            ),
+                            patch("sys.argv", ["enrich-index.py", str(path), *flags]),
+                            contextlib.redirect_stdout(io.StringIO()),
+                            contextlib.redirect_stderr(io.StringIO()),
+                        ):
+                            self.assertEqual(enrich_index.main(), 1)
+                        self.assertEqual(path.read_bytes(), before)
+
+
 class ScreenshotCountTests(unittest.TestCase):
     """Cover the screenshot audit in scripts/enrich-index.py.
 
@@ -251,6 +308,11 @@ class ScreenshotCountTests(unittest.TestCase):
 
     def test_unparseable_catalogue_is_none(self):
         self.assertIsNone(enrich_index.screenshot_count("<components><broken"))
+
+    def test_non_string_catalogue_is_none(self):
+        for bad in (5, None, [], {}):
+            with self.subTest(value=bad):
+                self.assertIsNone(enrich_index.screenshot_count(bad))
 
     def test_billion_laughs_doctype_is_none(self):
         catalogue = (
