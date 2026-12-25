@@ -132,6 +132,18 @@ class NoCatalogCopyTests(unittest.TestCase):
         )
 
 
+class IndexFormatTests(unittest.TestCase):
+    """scripts/update-index.py writes an object, not an array."""
+
+    def test_index_format_describes_the_registry_and_results_object(self):
+        text = (ROOT / "README.md").read_text()
+        section = text.split("\n## Index format\n", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("JSON array", section)
+        self.assertIn("JSON object", section)
+        for key in ("Registry", "Results", "Name", "Images"):
+            self.assertIn(f"`{key}`", section)
+
+
 class RetiredRemoteNoticeTests(unittest.TestCase):
     """A machine that added the remote before it was retired still uses it.
 

@@ -423,6 +423,11 @@ Decision: [#171](https://github.com/tuna-os/flatpak-index/issues/171).
 
 ## Index format
 
-The `index/static` file is a JSON array with OCI image references. Each entry maps an app name to its manifest digest and flatpak metadata labels. Flatpak downloads this index, finds the right image by app ID and architecture, then pulls it from the GHCR registry.
+The `index/static` file is a JSON object with two top-level keys:
+
+- `Registry`: the URL of the container registry, `https://ghcr.io`.
+- `Results`: a list with one entry per GHCR repository. Each entry has a `Name` (the repository, such as `tuna-os/tavern`) and an `Images` list.
+
+Each image in `Images` has its manifest `Digest`, `MediaType`, `OS`, `Architecture`, `Tags` and `Labels` (the Flatpak and AppStream metadata). One repository can hold several apps, told apart by the `org.flatpak.ref` label. Flatpak downloads this index, finds the right image by app ID and architecture, then pulls it from the registry.
 
 > **Note:** The authoritative index is `static/flatpak/index/static` in the [tuna-os/docs](https://github.com/tuna-os/docs) repo, served at <https://tunaos.org/flatpak/>. Per issues #171 and #173, `tuna-os/docs` is the canonical catalog owner. This repository no longer keeps a historical snapshot or a GitHub Pages deployment. The `tuna-os.flatpakrepo` file in this repository points to the canonical remote at <https://tunaos.org/flatpak>.
