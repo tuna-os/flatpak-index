@@ -123,6 +123,35 @@ def malformed_labels(labels, source):
     ]
 
 
+def well_formed_images(index_data, problems):
+    """Yield (repository, image) for each usable entry, recording the others."""
+    results = index_data.get("Results", [])
+    if not isinstance(results, list):
+        problems.append("?: malformed index entry: Results is not a list")
+        return
+    for result in results:
+        repository = result.get("Name") if isinstance(result, dict) else None
+        if not isinstance(repository, str):
+            problems.append("?: malformed index entry: result has no string Name")
+            continue
+        images = result.get("Images", [])
+        if not isinstance(images, list):
+            problems.append(f"{repository}: malformed index entry: Images is not a list")
+            continue
+        for image in images:
+            if (
+                not isinstance(image, dict)
+                or "Digest" not in image
+                or not isinstance(image.get("Labels") or {}, dict)
+            ):
+                problems.append(
+                    f"{repository}: malformed index entry: image must be an object "
+                    f"with a Digest and, if present, a Labels object"
+                )
+                continue
+            yield repository, image
+
+
 def enrich(index_data, registry, verbose=True):
     """Merge registry labels into every image entry.
 
@@ -134,73 +163,71 @@ def enrich(index_data, registry, verbose=True):
     problems = []
     warnings = []
 
-    for result in index_data.get("Results", []):
-        repository = result["Name"]
-        for image in result.get("Images", []):
-            digest = image["Digest"]
-            label = f"{repository} ({image.get('Architecture', '?')})"
-            try:
-                # A colonless value is a tag, which would skip digest verification.
-                if not isinstance(digest, str) or ":" not in digest:
-                    raise RegistryError(f"index Digest is not a digest reference: {digest!r}")
-                registry_labels = filter_labels(registry.image_labels(repository, digest))
-            except RegistryError as error:
-                problems.append(f"{label}: could not read labels -- {error}")
-                continue
+    for repository, image in well_formed_images(index_data, problems):
+        digest = image["Digest"]
+        label = f"{repository} ({image.get('Architecture', '?')})"
+        try:
+            # A colonless value is a tag, which would skip digest verification.
+            if not isinstance(digest, str) or ":" not in digest:
+                raise RegistryError(f"index Digest is not a digest reference: {digest!r}")
+            registry_labels = filter_labels(registry.image_labels(repository, digest))
+        except RegistryError as error:
+            problems.append(f"{label}: could not read labels -- {error}")
+            continue
 
-            # Label values come from JSON, so they can be any type.
-            malformed = malformed_labels(registry_labels, "registry") + malformed_labels(
-                image.get("Labels") or {}, "index"
+        # Label values come from JSON, so they can be any type.
+        malformed = malformed_labels(registry_labels, "registry") + malformed_labels(
+            image.get("Labels") or {}, "index"
+        )
+        if malformed:
+            problems.extend(f"{label}: {reason}" for reason in malformed)
+            continue
+
+        missing = [name for name in APPSTREAM_LABELS if name not in registry_labels]
+        if missing:
+            problems.append(
+                f"{label}: image has no AppStream metadata "
+                f"({', '.join(missing)}); it needs a metainfo file"
             )
-            if malformed:
-                problems.extend(f"{label}: {reason}" for reason in malformed)
-                continue
-
-            missing = [name for name in APPSTREAM_LABELS if name not in registry_labels]
-            if missing:
-                problems.append(
-                    f"{label}: image has no AppStream metadata "
-                    f"({', '.join(missing)}); it needs a metainfo file"
+        else:
+            # Metadata alone still leaves an empty frame in a software
+            # centre. Report it as a warning rather than a hard problem:
+            # a screenshot-less app is installable and correctly described,
+            # just poorly presented.
+            shots = screenshot_count(registry_labels[APPDATA_LABEL])
+            if shots is None:
+                problems.append(f"{label}: AppStream catalogue does not parse")
+            elif shots == 0:
+                warnings.append(
+                    f"{label}: no <screenshots> declared; software centres "
+                    f"will show an empty frame. See docs/SCREENSHOTS.md"
                 )
-            else:
-                # Metadata alone still leaves an empty frame in a software
-                # centre. Report it as a warning rather than a hard problem:
-                # a screenshot-less app is installable and correctly described,
-                # just poorly presented.
-                shots = screenshot_count(registry_labels[APPDATA_LABEL])
-                if shots is None:
-                    problems.append(f"{label}: AppStream catalogue does not parse")
-                elif shots == 0:
-                    warnings.append(
-                        f"{label}: no <screenshots> declared; software centres "
-                        f"will show an empty frame. See docs/SCREENSHOTS.md"
-                    )
 
-            merged = dict(image.get("Labels") or {})
-            merged.update(registry_labels)
-            existing_appdata = (image.get("Labels") or {}).get(APPDATA_LABEL)
-            registry_appdata = registry_labels.get(APPDATA_LABEL)
-            if (
-                existing_appdata is not None
-                and registry_appdata is not None
-                and without_site_icon(existing_appdata) == registry_appdata
-            ):
-                merged[APPDATA_LABEL] = existing_appdata
-            if merged != image.get("Labels"):
-                old = image.get("Labels") or {}
-                added = sorted(set(merged) - set(old))
-                changed = sorted(k for k in merged if k in old and merged[k] != old[k])
-                image["Labels"] = merged
-                updated += 1
-                if verbose:
-                    parts = []
-                    if added:
-                        parts.append(f"added {', '.join(added)}")
-                    if changed:
-                        parts.append(f"updated {', '.join(changed)}")
-                    print(f"  + {label}: {'; '.join(parts)}")
-            elif verbose:
-                print(f"  = {label}: already complete")
+        merged = dict(image.get("Labels") or {})
+        merged.update(registry_labels)
+        existing_appdata = (image.get("Labels") or {}).get(APPDATA_LABEL)
+        registry_appdata = registry_labels.get(APPDATA_LABEL)
+        if (
+            existing_appdata is not None
+            and registry_appdata is not None
+            and without_site_icon(existing_appdata) == registry_appdata
+        ):
+            merged[APPDATA_LABEL] = existing_appdata
+        if merged != image.get("Labels"):
+            old = image.get("Labels") or {}
+            added = sorted(set(merged) - set(old))
+            changed = sorted(k for k in merged if k in old and merged[k] != old[k])
+            image["Labels"] = merged
+            updated += 1
+            if verbose:
+                parts = []
+                if added:
+                    parts.append(f"added {', '.join(added)}")
+                if changed:
+                    parts.append(f"updated {', '.join(changed)}")
+                print(f"  + {label}: {'; '.join(parts)}")
+        elif verbose:
+            print(f"  = {label}: already complete")
 
     return updated, problems, warnings
 

@@ -57,6 +57,38 @@ class EnrichTests(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertEqual(registry.calls, [])
 
+    def test_malformed_index_entries_are_reported_not_raised(self):
+        image = {"Digest": "sha256:a", "Architecture": "amd64"}
+        cases = {
+            "Results null": None,
+            "Results not a list": 5,
+            "result not a dict": ["x"],
+            "Name missing": [{"Images": [image]}],
+            "Name not a string": [{"Name": 5, "Images": [image]}],
+            "Images null": [{"Name": "app/one", "Images": None}],
+            "Images not a list": [{"Name": "app/one", "Images": {"a": 1}}],
+            "image not a dict": [{"Name": "app/one", "Images": ["x"]}],
+            "Digest missing": [{"Name": "app/one", "Images": [{"Architecture": "amd64"}]}],
+            "Labels not a dict": [{"Name": "app/one", "Images": [{**image, "Labels": ["x"]}]}],
+        }
+        for case, results in cases.items():
+            with self.subTest(case):
+                registry = FakeRegistry()
+                updated, problems, _ = enrich_index.enrich(
+                    {"Results": results}, registry, verbose=False
+                )
+                self.assertEqual(updated, 0)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("malformed index entry", problems[0])
+                self.assertEqual(registry.calls, [])
+
+    def test_entries_after_a_malformed_one_are_still_read(self):
+        index = make_index({"Architecture": "amd64"}, {"Digest": "sha256:a"})
+        index["Results"].insert(0, "x")
+        registry = FakeRegistry()
+        enrich_index.enrich(index, registry, verbose=False)
+        self.assertEqual(registry.calls, [("app/one", "sha256:a")])
+
     def test_adds_missing_appstream_labels(self):
         index = make_index({"Digest": "sha256:aaa", "Architecture": "amd64", "Labels": {}})
         registry = FakeRegistry(
