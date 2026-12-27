@@ -145,8 +145,44 @@ def check_entry_contract(labels, architecture):
         raise ValueError("Entry rejected by the index contract: " + "; ".join(problems))
 
 
+def validate_index(index_data):
+    """Raise ValueError naming the first malformed part of an existing index.
+
+    Checks only what merge_entry() and check_has_latest() read: Results is a
+    list of objects with a string Name and an Images list of objects, each with
+    a string Architecture, and Tags (list) and Labels (object) when present.
+    A missing ``Results`` key is accepted (it is created); a null one is not.
+    """
+    if not isinstance(index_data, dict):
+        raise ValueError("Malformed index: top level is not an object")
+    results = index_data.get("Results", [])
+    if not isinstance(results, list):
+        raise ValueError("Malformed index: Results is not a list")
+    for i, result in enumerate(results):
+        where = f"Results[{i}]"
+        if not isinstance(result, dict):
+            raise ValueError(f"Malformed index: {where} is not an object")
+        if not isinstance(result.get("Name"), str):
+            raise ValueError(f"Malformed index: {where} has no string Name")
+        where = f"{where} ({result['Name']!r})"
+        images = result.get("Images")
+        if not isinstance(images, list):
+            raise ValueError(f"Malformed index: {where} has no Images list")
+        for j, image in enumerate(images):
+            at = f"{where} Images[{j}]"
+            if not isinstance(image, dict):
+                raise ValueError(f"Malformed index: {at} is not an object")
+            if not isinstance(image.get("Architecture"), str):
+                raise ValueError(f"Malformed index: {at} has no string Architecture")
+            if not isinstance(image.get("Tags", []), list):
+                raise ValueError(f"Malformed index: {at} Tags is not a list")
+            if not isinstance(image.get("Labels", {}), (dict, type(None))):
+                raise ValueError(f"Malformed index: {at} Labels is not an object")
+
+
 def check_has_latest(index_data, repo_name):
     """Raise ValueError unless the repository has an image tagged ``latest``."""
+    validate_index(index_data)
     for result in index_data.get("Results", []):
         if result["Name"] == repo_name:
             if any("latest" in image.get("Tags", []) for image in result["Images"]):
@@ -203,6 +239,7 @@ def merge_entry(index_data, repo_name, image_entry):
     overwrite each other until a single frontend is left standing, so the
     replacement key is (architecture, application ref).
     """
+    validate_index(index_data)
     for result in index_data.setdefault("Results", []):
         if result["Name"] == repo_name:
             result["Images"] = [
@@ -259,4 +296,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as exc:
+        sys.exit(f"update-index.py: error: {exc}")
