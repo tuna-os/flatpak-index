@@ -4,8 +4,8 @@
 Usage: python3 tests/fuzz_parsers.py [--iterations N] [--seed S]
 
 A deterministic corpus plus seeded mutations is fed to _parse_appdata,
-screenshot_count, read_oci_layout, check_entry_contract, check_coverage and
-check_readme. Only the documented exceptions may escape; anything else (or any
+screenshot_count, read_oci_layout, build_image_entry, check_entry_contract,
+check_coverage and check_readme. Only the documented exceptions may escape; anything else (or any
 DTD / entity expansion) is a failure. Also run by tests/test_fuzz_parsers.py.
 """
 
@@ -81,6 +81,19 @@ LABELS_CORPUS = [
     {"org.flatpak.ref": "a/b/c/d/e", "org.flatpak.commit": ["x"]},
     {"org.flatpak.ref": "app//x86_64/", "org.flatpak.installed-size": "٣"},
     {"org.flatpak.ref": "app/x/y/z", "org.flatpak.installed-size": "-1"},
+]
+
+CONFIG_CORPUS = [
+    {},
+    {"config": None},
+    {"config": []},
+    {"config": "x"},
+    {"config": {}},
+    {"config": {"Labels": None}},
+    {"config": {"Labels": []}},
+    {"config": {"Labels": "x"}},
+    {"architecture": "arm64", "os": "linux", "config": {"Labels": LABELS_CORPUS[2]}},
+    {"architecture": 5, "config": {"Labels": {**LABELS_CORPUS[2], "org.flatpak.metadata": "m"}}},
 ]
 
 DECLARATION = {
@@ -192,6 +205,18 @@ def fuzz_labels(labels, arch):
         ) from exc
 
 
+def fuzz_config(config, require_appstream):
+    guarded(
+        "build_image_entry",
+        config,
+        update.build_image_entry,
+        "sha256:" + "a" * 64,
+        config,
+        ["latest"],
+        require_appstream,
+    )
+
+
 def fuzz_catalog(declaration, index, readme):
     for label, func, args in (
         ("check_coverage", catalog.check_coverage, (declaration, index)),
@@ -255,9 +280,11 @@ def run(iterations, seed):
         for arch in ("amd64", "arm64", "", None, 5):
             attempt(fuzz_labels, labels, arch)
     attempt(fuzz_catalog, DECLARATION, INDEX, README)
+    for config in CONFIG_CORPUS:
+        attempt(fuzz_config, config, False)
 
     for _ in range(iterations):
-        kind = rng.randrange(4)
+        kind = rng.randrange(5)
         if kind == 0:
             attempt(fuzz_xml, mutate_bytes(rng, rng.choice(XML_CORPUS), XML_SNIPPETS))
         elif kind == 1:
@@ -269,6 +296,10 @@ def run(iterations, seed):
             index = mutate_json(copy.deepcopy(INDEX), rng)
             readme = mutate_bytes(rng, README.encode(), [s.encode() for s in MD_SNIPPETS])
             attempt(fuzz_catalog, decl, index, readme.decode("utf-8", "replace"))
+        elif kind == 3:
+            config = mutate_json(copy.deepcopy(rng.choice(CONFIG_CORPUS)), rng)
+            if isinstance(config, dict):  # read_oci_layout guarantees an object
+                attempt(fuzz_config, config, rng.random() < 0.5)
         else:
             parts = [mutate_json(p, rng) if rng.random() < 0.5 else p for p in good_layout()]
             raw = [json.dumps(p).encode() for p in parts]

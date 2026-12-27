@@ -159,7 +159,18 @@ def check_has_latest(index_data, repo_name):
 
 
 def build_image_entry(manifest_digest, config, tags, require_appstream):
-    labels = config.get("config", {}).get("Labels") or {}
+    inner = config.get("config")
+    if inner is None:
+        inner = {}
+    if not isinstance(inner, dict):
+        raise ValueError("Malformed image config: 'config' is not an object")
+    labels = inner.get("Labels")
+    if labels is None:
+        labels = {}
+    if not isinstance(labels, dict):
+        raise ValueError("Malformed image config: 'Labels' is not an object")
+    if not isinstance(config.get("architecture", "amd64"), str):
+        raise ValueError("Malformed image config: 'architecture' is not a string")
 
     missing = [name for name in REQUIRED_LABELS if name not in labels]
     if missing:
@@ -259,4 +270,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")
