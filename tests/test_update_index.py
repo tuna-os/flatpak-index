@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -249,6 +250,29 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(by_ref[refs[0]], "sha256:" + "f" * 64)
         self.assertTrue(by_ref[refs[1]].startswith("sha256:"))
 
+    def assert_build_rejected(self, config, pattern):
+        with self.subTest(config=config), self.assertRaisesRegex(ValueError, pattern):
+            update_index.build_image_entry("sha256:" + "a" * 64, config, ["latest"], False)
+
+    def test_null_or_missing_nested_config_means_no_labels(self):
+        for config in ({"config": None}, {}, {"config": {"Labels": None}}):
+            self.assert_build_rejected(config, "Missing required label")
+
+    def test_non_object_nested_config_or_labels_is_a_value_error(self):
+        for config in (
+            {"config": []},
+            {"config": "x"},
+            {"config": 5},
+            {"config": {"Labels": []}},
+            {"config": {"Labels": "x"}},
+        ):
+            self.assert_build_rejected(config, "not an object")
+
+    def test_non_string_architecture_is_a_value_error(self):
+        for architecture in ([], {}, 5, None):
+            config = {"architecture": architecture, "config": {"Labels": FLATPAK_LABELS}}
+            self.assert_build_rejected(config, "architecture")
+
     def test_read_oci_layout_missing_index_file(self):
         missing_dir = self.tmp / "nonexistent-oci"
         with self.assertRaises(FileNotFoundError):
@@ -405,6 +429,35 @@ class MainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_main("--require-appstream")
         self.assertEqual(self.index_file.read_text(), before)
+
+    def test_null_nested_config_exits_with_a_clean_error(self):
+        config = json.dumps({"config": None}).encode()
+        config_digest = sha256_digest(config)
+        manifest = json.dumps({"config": {"digest": config_digest}}).encode()
+        manifest_digest = sha256_digest(manifest)
+        blobs = self.oci_dir / "blobs" / "sha256"
+        blobs.mkdir(parents=True)
+        (blobs / config_digest.split(":")[1]).write_bytes(config)
+        (blobs / manifest_digest.split(":")[1]).write_bytes(manifest)
+        (self.oci_dir / "index.json").write_text(
+            json.dumps({"manifests": [{"digest": manifest_digest}]})
+        )
+
+        result = subprocess.run(
+            [
+                sys.executable, str(ROOT / "scripts" / "update-index.py"),
+                "--oci-dir", str(self.oci_dir),
+                "--index-file", str(self.index_file),
+                "--repo-name", "a/b",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing required label", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(self.index_file.exists())
 
 
 if __name__ == "__main__":
