@@ -4,9 +4,10 @@
 Usage: python3 tests/fuzz_parsers.py [--iterations N] [--seed S]
 
 A deterministic corpus plus seeded mutations is fed to _parse_appdata,
-screenshot_count, read_oci_layout, build_image_entry, check_entry_contract,
-check_coverage and check_readme. Only the documented exceptions may escape; anything else (or any
-DTD / entity expansion) is a failure. Also run by tests/test_fuzz_parsers.py.
+screenshot_count, read_oci_layout, build_image_entry, check_entry_contract, merge_entry,
+check_has_latest, check_coverage and check_readme. Only the documented exceptions
+may escape; anything else (or any DTD / entity expansion) is a failure. Also run by
+tests/test_fuzz_parsers.py.
 """
 
 import argparse
@@ -115,6 +116,26 @@ INDEX = {
         }
     ]
 }
+PUBLISH_INDEX = {
+    "Registry": "https://ghcr.io",
+    "Results": [
+        {
+            "Name": "tuna-os/a",
+            "Images": [
+                {
+                    "Architecture": "amd64",
+                    "Tags": ["latest"],
+                    "Labels": {"org.flatpak.ref": "app/org.x.A/x86_64/stable"},
+                }
+            ],
+        }
+    ],
+}
+PUBLISH_ENTRY = {
+    "Architecture": "amd64",
+    "Tags": ["latest"],
+    "Labels": {"org.flatpak.ref": "app/org.x.A/x86_64/stable"},
+}
 # Placeholders: fuzz_layout replaces them with the real digests of the blobs.
 MANIFEST_HEX = "d" * 64
 CONFIG_HEX = "c" * 64
@@ -205,6 +226,27 @@ def fuzz_labels(labels, arch):
         ) from exc
 
 
+def fuzz_index(index, repo_name):
+    """merge_entry/check_has_latest on an existing index of any shape.
+
+    Only ValueError may escape, and a rejected index must be left unchanged.
+    """
+    for label, func, args in (
+        ("merge_entry", update.merge_entry, (index, repo_name, copy.deepcopy(PUBLISH_ENTRY))),
+        ("check_has_latest", update.check_has_latest, (index, repo_name)),
+    ):
+        before = json.dumps(index, sort_keys=True, default=repr)
+        try:
+            func(*args)
+        except ValueError:
+            if json.dumps(index, sort_keys=True, default=repr) != before:
+                raise Failure(f"{label} modified a rejected index: {before!r:.300}") from None
+        except Exception as exc:  # noqa: BLE001
+            raise Failure(
+                f"{label}: {type(exc).__name__}: {exc}\n  input: {index!r:.300}"
+            ) from exc
+
+
 def fuzz_config(config, require_appstream):
     guarded(
         "build_image_entry",
@@ -282,9 +324,11 @@ def run(iterations, seed):
     attempt(fuzz_catalog, DECLARATION, INDEX, README)
     for config in CONFIG_CORPUS:
         attempt(fuzz_config, config, False)
+    for index in (PUBLISH_INDEX, {}, [], None, {"Results": None}, {"Results": {}}):
+        attempt(fuzz_index, copy.deepcopy(index), "tuna-os/a")
 
     for _ in range(iterations):
-        kind = rng.randrange(5)
+        kind = rng.randrange(6)
         if kind == 0:
             attempt(fuzz_xml, mutate_bytes(rng, rng.choice(XML_CORPUS), XML_SNIPPETS))
         elif kind == 1:
@@ -300,6 +344,9 @@ def run(iterations, seed):
             config = mutate_json(copy.deepcopy(rng.choice(CONFIG_CORPUS)), rng)
             if isinstance(config, dict):  # read_oci_layout guarantees an object
                 attempt(fuzz_config, config, rng.random() < 0.5)
+        elif kind == 4:
+            index = mutate_json(copy.deepcopy(PUBLISH_INDEX), rng)
+            attempt(fuzz_index, index, rng.choice(["tuna-os/a", "tuna-os/new", ""]))
         else:
             parts = [mutate_json(p, rng) if rng.random() < 0.5 else p for p in good_layout()]
             raw = [json.dumps(p).encode() for p in parts]

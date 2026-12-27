@@ -323,6 +323,59 @@ class PublisherTests(unittest.TestCase):
                         update_index.read_oci_layout(oci_dir)
 
 
+ENTRY = {"Architecture": "amd64", "Tags": ["latest"], "Labels": {}}
+
+MALFORMED_INDEXES = {
+    "results missing Images": {"Results": [{"Name": "r"}]},
+    "image is a string": {"Results": [{"Name": "r", "Images": ["x"]}]},
+    "Results is an object": {"Results": {}},
+    "Results is null": {"Results": None},
+    "result without Name": {"Results": [{}]},
+    "result is not an object": {"Results": ["r"]},
+    "Name is not a string": {"Results": [{"Name": 5, "Images": []}]},
+    "Images is not a list": {"Results": [{"Name": "r", "Images": {}}]},
+    "image without Architecture": {"Results": [{"Name": "r", "Images": [{}]}]},
+    "Tags is null": {
+        "Results": [{"Name": "r", "Images": [{"Architecture": "amd64", "Tags": None}]}]
+    },
+    "Labels is a list": {
+        "Results": [{"Name": "r", "Images": [{"Architecture": "amd64", "Labels": []}]}]
+    },
+    "index is a list": [],
+}
+
+
+class MalformedIndexTests(unittest.TestCase):
+    """An existing index with the wrong shape is a ValueError, not a traceback."""
+
+    def test_merge_entry_rejects_malformed_indexes(self):
+        for name, index in MALFORMED_INDEXES.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "Malformed index"):
+                update_index.merge_entry(index, "r", dict(ENTRY))
+
+    def test_check_has_latest_rejects_malformed_indexes(self):
+        for name, index in MALFORMED_INDEXES.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "Malformed index"):
+                update_index.check_has_latest(index, "r")
+
+    def test_error_names_the_offending_entry(self):
+        index = {"Results": [{"Name": "a/b", "Images": [{"Architecture": "amd64"}, "x"]}]}
+        with self.assertRaisesRegex(ValueError, r"Results\[0\] \('a/b'\) Images\[1\]"):
+            update_index.merge_entry(index, "r", dict(ENTRY))
+
+    def test_merge_entry_leaves_a_malformed_index_unchanged(self):
+        index = {"Results": [{"Name": "a", "Images": []}, {"Name": "b"}]}
+        before = json.dumps(index)
+        with self.assertRaises(ValueError):
+            update_index.merge_entry(index, "a", dict(ENTRY))
+        self.assertEqual(json.dumps(index), before)
+
+    def test_missing_results_key_is_still_accepted(self):
+        index = {"Registry": "https://ghcr.io"}
+        update_index.merge_entry(index, "r", dict(ENTRY))
+        update_index.check_has_latest(index, "r")
+
+
 class MainTests(unittest.TestCase):
     """The command-line entry point that application repos' publish workflows run."""
 
@@ -429,6 +482,34 @@ class MainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_main("--require-appstream")
         self.assertEqual(self.index_file.read_text(), before)
+
+    def test_malformed_existing_index_is_rejected_and_left_byte_identical(self):
+        self.index_file.parent.mkdir(parents=True)
+        before = b'{"Results":[{"Name":"a/b"}]}'
+        self.index_file.write_bytes(before)
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+
+        with self.assertRaisesRegex(ValueError, r"Results\[0\] \('a/b'\) has no Images"):
+            self.run_main()
+        self.assertEqual(self.index_file.read_bytes(), before)
+
+    def test_cli_prints_a_one_line_error_for_a_malformed_index(self):
+        self.index_file.parent.mkdir(parents=True)
+        self.index_file.write_bytes(b'{"Results":[{"Name":"a/b"}]}')
+        write_oci_layout(self.oci_dir, {**FLATPAK_LABELS, **APPSTREAM_LABELS})
+        proc = subprocess.run(
+            [
+                sys.executable, str(ROOT / "scripts" / "update-index.py"),
+                "--oci-dir", str(self.oci_dir),
+                "--index-file", str(self.index_file),
+                "--repo-name", "tuna-os/example",
+            ],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
+        self.assertEqual(self.index_file.read_bytes(), b'{"Results":[{"Name":"a/b"}]}')
 
     def test_null_nested_config_exits_with_a_clean_error(self):
         config = json.dumps({"config": None}).encode()
