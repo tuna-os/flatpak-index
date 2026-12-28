@@ -76,6 +76,8 @@ LABELS_CORPUS = [
         "org.flatpak.installed-size": "10",
         "org.flatpak.download-size": "5",
     },
+    {"org.flatpak.ref": "app/org.x.A/x86_64/stable", "org.flatpak.commit": "a" * 64 + "\n"},
+    {"org.flatpak.ref": "app/org.x.A/x86_64/stable", "org.flatpak.commit": int("1" * 64)},
     {"org.flatpak.ref": None},
     {"org.flatpak.ref": 5},
     {"org.flatpak.ref": ""},
