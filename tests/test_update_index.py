@@ -273,6 +273,18 @@ class PublisherTests(unittest.TestCase):
             config = {"architecture": architecture, "config": {"Labels": FLATPAK_LABELS}}
             self.assert_build_rejected(config, "architecture")
 
+    def test_non_linux_or_non_string_os_is_a_value_error(self):
+        for os_name in ("windows", "", "Linux", None, [], {}, 5):
+            config = {"os": os_name, "config": {"Labels": FLATPAK_LABELS}}
+            self.assert_build_rejected(config, "'os'")
+
+    def test_linux_or_absent_os_is_accepted(self):
+        _, entry = self.build_entry(FLATPAK_LABELS)
+        self.assertEqual(entry["OS"], "linux")
+        config = {"config": {"Labels": FLATPAK_LABELS}}
+        entry = update_index.build_image_entry("sha256:" + "a" * 64, config, ["latest"], False)
+        self.assertEqual(entry["OS"], "linux")
+
     def test_read_oci_layout_missing_index_file(self):
         missing_dir = self.tmp / "nonexistent-oci"
         with self.assertRaises(FileNotFoundError):

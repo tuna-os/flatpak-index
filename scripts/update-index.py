@@ -207,6 +207,11 @@ def build_image_entry(manifest_digest, config, tags, require_appstream):
         raise ValueError("Malformed image config: 'Labels' is not an object")
     if not isinstance(config.get("architecture", "amd64"), str):
         raise ValueError("Malformed image config: 'architecture' is not a string")
+    os_name = config.get("os", "linux")
+    if not isinstance(os_name, str):
+        raise ValueError("Malformed image config: 'os' is not a string")
+    if os_name != "linux":
+        raise ValueError(f"Unsupported image config 'os' {os_name!r}: must be 'linux'")
 
     missing = [name for name in REQUIRED_LABELS if name not in labels]
     if missing:
@@ -229,7 +234,7 @@ def build_image_entry(manifest_digest, config, tags, require_appstream):
     return {
         "Digest": manifest_digest,
         "MediaType": "application/vnd.oci.image.manifest.v1+json",
-        "OS": config.get("os", "linux"),
+        "OS": os_name,
         "Architecture": config.get("architecture", "amd64"),
         "Tags": list(tags),
         "Labels": filter_labels(labels),
