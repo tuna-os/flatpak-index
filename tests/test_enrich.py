@@ -648,6 +648,31 @@ class EnrichIndexTests(unittest.TestCase):
         finally:
             tmp_path.unlink(missing_ok=True)
 
+    def test_main_rejects_non_object_index_without_traceback(self):
+        for text in ("[]", "null", '"x"', "1", "true"):
+            for mode in (["--check"], []):
+                with self.subTest(index=text, mode=mode):
+                    with tempfile.NamedTemporaryFile("w+", delete=False) as tmp:
+                        tmp.write(text + "\n")
+                        tmp_path = Path(tmp.name)
+                    try:
+                        argv = ["enrich-index.py", str(tmp_path), *mode]
+                        stderr = io.StringIO()
+                        with (
+                            patch.object(enrich_index, "Registry") as registry_class,
+                            patch("sys.argv", argv),
+                            contextlib.redirect_stderr(stderr),
+                        ):
+                            res = enrich_index.main()
+                        self.assertEqual(res, 1)
+                        registry_class.assert_not_called()
+                        lines = stderr.getvalue().splitlines()
+                        self.assertEqual(len(lines), 1)
+                        self.assertIn("malformed index", lines[0])
+                        self.assertEqual(tmp_path.read_text(), text + "\n")
+                    finally:
+                        tmp_path.unlink(missing_ok=True)
+
     def test_main_registry_option_names_the_expected_registry(self):
         index = {"Registry": "https://registry.example", "Results": []}
         with tempfile.NamedTemporaryFile("w+", delete=False) as tmp:

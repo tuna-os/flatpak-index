@@ -275,6 +275,13 @@ def main():
     args = parser.parse_args()
 
     index_data = json.loads(args.index_file.read_text())
+    if not isinstance(index_data, dict):
+        print(
+            f"  ! malformed index: top level is {type(index_data).__name__}, "
+            f"expected an object",
+            file=sys.stderr,
+        )
+        return 1
     named_registry = index_data.get("Registry")
     if named_registry != args.registry:
         print(
