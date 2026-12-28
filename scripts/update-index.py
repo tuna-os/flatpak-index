@@ -116,7 +116,8 @@ def check_entry_contract(labels, architecture):
     if not isinstance(labels, dict):
         raise ValueError("Entry rejected by the index contract: labels must be an object")
     problems = []
-    if not COMMIT_PATTERN.match(str(labels.get("org.flatpak.commit", ""))):
+    commit = labels.get("org.flatpak.commit")
+    if not (isinstance(commit, str) and COMMIT_PATTERN.fullmatch(commit)):
         problems.append("org.flatpak.commit must be 64 lowercase hex characters")
     if not labels.get("org.flatpak.timestamp"):
         problems.append("org.flatpak.timestamp is missing")

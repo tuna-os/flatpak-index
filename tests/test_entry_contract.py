@@ -107,6 +107,32 @@ class EntryContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish({**LABELS, "org.flatpak.commit": "a" * 40})
 
+    def test_commit_with_trailing_newline_or_non_string_is_rejected(self):
+        for value in ("a" * 64 + "\n", int("1" * 64), None, ["a" * 64]):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "org.flatpak.commit"):
+                    update_index.check_entry_contract(
+                        {**LABELS, "org.flatpak.commit": value}, "amd64"
+                    )
+                with self.assertRaises(ValueError):
+                    publish({**LABELS, "org.flatpak.commit": value})
+
+    def test_audit_rejects_trailing_newline_commit_and_digest(self):
+        for field, value in (
+            ("commit", "a" * 64 + "\n"),
+            ("commit", int("1" * 64)),
+            ("digest", "sha256:" + "d" * 64 + "\n"),
+        ):
+            index = publish(LABELS)
+            image = index["Results"][0]["Images"][0]
+            if field == "commit":
+                image["Labels"]["org.flatpak.commit"] = value
+            else:
+                image["Digest"] = value
+            with self.subTest(field=field, value=value):
+                failures, _ = audit(index, ["amd64"])
+                self.assertTrue(failures)
+
     def test_non_positive_sizes_are_rejected(self):
         for value in ("0", "-5", "1.5", "big", ""):
             with self.subTest(value=value), self.assertRaises(ValueError):

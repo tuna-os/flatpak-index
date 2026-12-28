@@ -9,7 +9,8 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
-DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+COMMIT = re.compile(r"[0-9a-f]{64}")
 REQUIRED_LABELS = {
     "org.flatpak.metadata",
     "org.flatpak.ref",
@@ -54,14 +55,17 @@ class IndexTests(unittest.TestCase):
                 digests = []
                 for image in result["Images"]:
                     digests.append(image["Digest"])
-                    self.assertRegex(image["Digest"], DIGEST)
+                    self.assertIsInstance(image["Digest"], str)
+                    self.assertTrue(DIGEST.fullmatch(image["Digest"]), image["Digest"])
                     self.assertEqual(
                         image["MediaType"], "application/vnd.oci.image.manifest.v1+json"
                     )
                     self.assertEqual(image["OS"], "linux")
                     self.assertTrue(image["Tags"])
                     self.assertLessEqual(REQUIRED_LABELS, image["Labels"].keys())
-                    self.assertRegex(image["Labels"]["org.flatpak.commit"], r"^[0-9a-f]{64}$")
+                    commit = image["Labels"]["org.flatpak.commit"]
+                    self.assertIsInstance(commit, str)
+                    self.assertTrue(COMMIT.fullmatch(commit), commit)
                     self.assertTrue(image["Labels"]["org.flatpak.ref"].startswith("app/"))
                 self.assertEqual(len(digests), len(set(digests)))
                 all_tags = [tag for img in result["Images"] for tag in img.get("Tags", [])]
