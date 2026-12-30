@@ -66,6 +66,17 @@ XML_CORPUS = [
     "<components>é\U0001f41f</components>".encode(),
 ]
 
+# Label values arrive as JSON-decoded str, which can hold lone surrogates.
+XML_JSON_CORPUS = [
+    r'"<components/>"',
+    r'"\ud800"',
+    r'"<components>\ud800</components>"',
+    r'"<components a=\"\udfff\"/>"',
+    r'"<components><!--\udc00--></components>"',
+    r'"<?xml version=\"1.0\" encoding=\"UTF-16\"?><components>\udbff</components>"',
+]
+SURROGATES = ["\ud800", "\udbff", "\udc00", "\udfff"]
+
 LABELS_CORPUS = [
     {},
     {"org.flatpak.ref": "app/org.x.A/x86_64/stable"},
@@ -200,7 +211,13 @@ def guarded(label, sample, func, *args):
 
 
 def fuzz_xml(data):
-    result = guarded("screenshot_count", data, enrich.screenshot_count, data)
+    # screenshot_count documents no exceptions, so not even ALLOWED may escape.
+    try:
+        result = enrich.screenshot_count(data)
+    except Exception as exc:  # noqa: BLE001
+        raise Failure(
+            f"screenshot_count: {type(exc).__name__}: {exc}\n  input: {data!r:.300}"
+        ) from exc
     if result is not None and not isinstance(result, int):
         raise Failure(f"screenshot_count returned {result!r} for {data!r:.200}")
     try:
@@ -212,7 +229,8 @@ def fuzz_xml(data):
             f"_parse_appdata: {type(exc).__name__}: {exc}\n  input: {data!r:.300}"
         ) from exc
     else:
-        visible = re.sub(rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>", b"", data, flags=re.S)
+        raw = data.encode() if isinstance(data, str) else data
+        visible = re.sub(rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>", b"", raw, flags=re.S)
         if b"<!DOCTYPE" in visible or b"<!ENTITY" in visible:
             raise Failure(f"DOCTYPE accepted by _parse_appdata: {data!r:.300}")
 
@@ -320,6 +338,8 @@ def run(iterations, seed):
 
     for data in XML_CORPUS:
         attempt(fuzz_xml, data)
+    for text in XML_JSON_CORPUS:
+        attempt(fuzz_xml, json.loads(text))
     for labels in LABELS_CORPUS:
         for arch in ("amd64", "arm64", "", None, 5):
             attempt(fuzz_labels, labels, arch)
@@ -332,7 +352,13 @@ def run(iterations, seed):
     for _ in range(iterations):
         kind = rng.randrange(6)
         if kind == 0:
-            attempt(fuzz_xml, mutate_bytes(rng, rng.choice(XML_CORPUS), XML_SNIPPETS))
+            data = mutate_bytes(rng, rng.choice(XML_CORPUS), XML_SNIPPETS)
+            if rng.random() < 0.5:
+                text = data.decode("utf-8", "replace")
+                pos = rng.randint(0, len(text))
+                text = text[:pos] + rng.choice(SURROGATES) + text[pos:]
+                data = json.loads(json.dumps(text))  # escaped, as in a registry reply
+            attempt(fuzz_xml, data)
         elif kind == 1:
             base = {"org.flatpak.ref": "app/a/x86_64/s", **rng.choice(LABELS_CORPUS)}
             labels = mutate_json(base, rng)
