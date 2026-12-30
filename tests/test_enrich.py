@@ -341,6 +341,10 @@ class ScreenshotCountTests(unittest.TestCase):
     def test_unparseable_catalogue_is_none(self):
         self.assertIsNone(enrich_index.screenshot_count("<components><broken"))
 
+    def test_lone_surrogate_catalogue_is_none(self):
+        catalogue = json.loads('"<components>\\ud800</components>"')
+        self.assertIsNone(enrich_index.screenshot_count(catalogue))
+
     def test_non_string_catalogue_is_none(self):
         for bad in (5, None, [], {}):
             with self.subTest(value=bad):
@@ -777,6 +781,31 @@ class EnrichIndexTests(unittest.TestCase):
                 path = self.write_two_app_index(tmp)
                 before = path.read_bytes()
                 self.assertEqual(self.run_repair(path, labels, errors), 1)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_main_reports_lone_surrogate_catalogue_without_traceback(self):
+        good = dict.fromkeys(enrich_index.APPSTREAM_LABELS, "icon")
+        good[enrich_index.APPDATA_LABEL] = APPDATA_OK
+        bad = {**good, enrich_index.APPDATA_LABEL: "<components>\ud800</components>"}
+        labels = {"app/one": good, "app/two": bad}
+        for mode in (["--check"], []):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                path = self.write_two_app_index(tmp)
+                before = path.read_bytes()
+                stderr = io.StringIO()
+                with (
+                    patch.object(enrich_index, "Registry", return_value=FakeRegistry(labels)),
+                    patch("sys.argv", ["enrich-index.py", str(path), *mode]),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(stderr),
+                ):
+                    res = enrich_index.main()
+                self.assertEqual(res, 1)
+                self.assertIn(
+                    "! app/two (amd64): AppStream catalogue does not parse", stderr.getvalue()
+                )
+                self.assertNotIn("Traceback", stderr.getvalue())
                 self.assertEqual(path.read_bytes(), before)
                 self.assertEqual(list(Path(tmp).iterdir()), [path])
 
