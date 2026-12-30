@@ -523,6 +523,36 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(proc.stderr.strip().splitlines()), 1)
         self.assertEqual(self.index_file.read_bytes(), b'{"Results":[{"Name":"a/b"}]}')
 
+    def test_cli_reports_a_missing_blob_as_a_one_line_error(self):
+        for which in ("manifest", "config"):
+            with self.subTest(which):
+                self.oci_dir = self.tmp / f"oci-without-{which}"
+                digest = write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+                blobs = self.oci_dir / "blobs" / "sha256"
+                if which == "config":
+                    manifest = json.loads((blobs / digest.split(":")[1]).read_text())
+                    digest = manifest["config"]["digest"]
+                blob = blobs / digest.split(":")[1]
+                blob.unlink()
+
+                proc = subprocess.run(
+                    [
+                        sys.executable, str(ROOT / "scripts" / "update-index.py"),
+                        "--oci-dir", str(self.oci_dir),
+                        "--index-file", str(self.index_file),
+                        "--repo-name", "tuna-os/example",
+                    ],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertNotIn("Traceback", proc.stderr)
+                lines = proc.stderr.strip().splitlines()
+                self.assertEqual(len(lines), 1, proc.stderr)
+                self.assertTrue(lines[0].startswith("error: "), lines[0])
+                self.assertIn(digest, lines[0])
+                self.assertIn(str(blob), lines[0])
+                self.assertFalse(self.index_file.exists())
+
     def test_null_nested_config_exits_with_a_clean_error(self):
         config = json.dumps({"config": None}).encode()
         config_digest = sha256_digest(config)

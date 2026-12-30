@@ -103,8 +103,12 @@ def _digest(descriptor, where):
 
 
 def _read_blob(blobs, digest):
-    """Return a blob's bytes, or raise ValueError if they do not hash to digest."""
-    body = (blobs / digest.split(":")[-1]).read_bytes()
+    """Return a blob's bytes; ValueError if unreadable or not hashing to digest."""
+    path = blobs / digest.split(":")[-1]
+    try:
+        body = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"Cannot read blob {digest} at {path}: {exc.strerror}") from exc
     actual = "sha256:" + hashlib.sha256(body).hexdigest()
     if actual != digest:
         raise ValueError(f"Digest mismatch: expected {digest}, got {actual}")
