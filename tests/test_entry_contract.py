@@ -133,6 +133,33 @@ class EntryContract(unittest.TestCase):
                 failures, _ = audit(index, ["amd64"])
                 self.assertTrue(failures)
 
+    BAD_TIMESTAMPS = (
+        "not-a-time", "1.5", "1\n", "0", "-5", "", "\u0661", True, 1780000000, [1], None,
+    )
+
+    def test_malformed_timestamps_are_rejected_by_the_publisher(self):
+        for value in self.BAD_TIMESTAMPS:
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "org.flatpak.timestamp"),
+            ):
+                publish({**LABELS, "org.flatpak.timestamp": value})
+
+    def test_audit_rejects_malformed_timestamps(self):
+        for value in self.BAD_TIMESTAMPS:
+            index = publish(LABELS)
+            image = index["Results"][0]["Images"][0]
+            image["Labels"]["org.flatpak.timestamp"] = value
+            with self.subTest(value=value):
+                failures, _ = audit(index, ["amd64"])
+                self.assertTrue(failures)
+
+    def test_positive_integer_timestamp_passes_publish_and_audit(self):
+        index = publish({**LABELS, "org.flatpak.timestamp": "1780000000"})
+        failures, coverage = audit(index, ["amd64"])
+        self.assertEqual(failures, [])
+        self.assertEqual(coverage, [])
+
     def test_non_positive_sizes_are_rejected(self):
         for value in ("0", "-5", "1.5", "big", ""):
             with self.subTest(value=value), self.assertRaises(ValueError):
