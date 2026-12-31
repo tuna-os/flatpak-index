@@ -22,7 +22,7 @@ so it cannot import oci.py), and tests/test_label_policy.py asserts the two
 copies agree -- a divergence fails there, not as a silent publish/audit mismatch.
 
 The publisher also enforces the entry contract the audit applies to the served
-index (64-hex commit, timestamp, positive size labels, a ref whose arch matches
+index (64-hex commit, positive timestamp and size labels, a ref whose arch matches
 the image, and a ``latest`` tag in the result), so tests/test_entry_contract.py
 pins the two together.
 
@@ -123,9 +123,7 @@ def check_entry_contract(labels, architecture):
     commit = labels.get("org.flatpak.commit")
     if not (isinstance(commit, str) and COMMIT_PATTERN.fullmatch(commit)):
         problems.append("org.flatpak.commit must be 64 lowercase hex characters")
-    if not labels.get("org.flatpak.timestamp"):
-        problems.append("org.flatpak.timestamp is missing")
-    for name in SIZE_LABELS:
+    for name in ("org.flatpak.timestamp", *SIZE_LABELS):
         value = labels.get(name)
         if not (
             isinstance(value, str)

@@ -66,6 +66,10 @@ class IndexTests(unittest.TestCase):
                     commit = image["Labels"]["org.flatpak.commit"]
                     self.assertIsInstance(commit, str)
                     self.assertTrue(COMMIT.fullmatch(commit), commit)
+                    timestamp = image["Labels"]["org.flatpak.timestamp"]
+                    self.assertIsInstance(timestamp, str)
+                    self.assertTrue(timestamp.isascii() and timestamp.isdigit(), timestamp)
+                    self.assertGreater(int(timestamp), 0)
                     self.assertTrue(image["Labels"]["org.flatpak.ref"].startswith("app/"))
                 self.assertEqual(len(digests), len(set(digests)))
                 all_tags = [tag for img in result["Images"] for tag in img.get("Tags", [])]
