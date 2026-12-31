@@ -616,6 +616,28 @@ class EnrichIndexTests(unittest.TestCase):
 
 
 
+    def test_main_reports_unreadable_index_without_traceback(self):
+        cases = {"malformed JSON": b"{broken\n", "not UTF-8": b"\xff\xfe{", "missing": None}
+        for case, content in cases.items():
+            for flags in ([], ["--check"]):
+                with self.subTest(case, flags=flags), tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "index.json"
+                    if content is not None:
+                        path.write_bytes(content)
+                    err = io.StringIO()
+                    with (
+                        patch.object(sys, "argv", ["enrich-index.py", str(path), *flags]),
+                        contextlib.redirect_stderr(err),
+                    ):
+                        self.assertEqual(enrich_index.main(), 1)
+                    self.assertEqual(len(err.getvalue().splitlines()), 1)
+                    self.assertIn(str(path), err.getvalue())
+                    self.assertNotIn("Traceback", err.getvalue())
+                    if content is None:
+                        self.assertFalse(path.exists())
+                    else:
+                        self.assertEqual(path.read_bytes(), content)
+
     def test_main_refuses_index_that_names_another_registry(self):
         # Flatpak pulls from the registry the index names, and the token is
         # sent to that host. A run on such an index must stop before a

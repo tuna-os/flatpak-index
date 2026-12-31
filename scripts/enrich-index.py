@@ -275,7 +275,11 @@ def main():
     )
     args = parser.parse_args()
 
-    index_data = json.loads(args.index_file.read_text())
+    try:
+        index_data = json.loads(args.index_file.read_text())
+    except (OSError, ValueError) as error:  # ValueError: bad JSON or bad encoding
+        print(f"  ! cannot read index {args.index_file}: {error}", file=sys.stderr)
+        return 1
     if not isinstance(index_data, dict):
         print(
             f"  ! malformed index: top level is {type(index_data).__name__}, "
