@@ -141,3 +141,32 @@ class CatalogCommandTests(unittest.TestCase):
         failed, output = self.run_main("--readme", str(readme))
         self.assertTrue(failed)
         self.assertIn("org.example.One", output)
+
+    def test_unreadable_input_is_reported_without_traceback(self):
+        cases = {"malformed JSON": b"{broken\n", "not UTF-8": b"\xff\xfe{", "missing": None}
+        good_declaration = self.declaration.read_bytes()
+        index = self.tmp / "index.json"
+        readme = self.tmp / "README.md"
+        for bad, flag in [(self.declaration, "--index"), (index, "--index"), (readme, "--readme")]:
+            for case, content in cases.items():
+                # A README is plain text, so broken JSON is not an error there.
+                if bad == readme and case == "malformed JSON":
+                    continue
+                with self.subTest(case, file=bad.name):
+                    self.declaration.write_bytes(good_declaration)
+                    index.write_text('{"Results": []}')
+                    if content is None:
+                        bad.unlink(missing_ok=True)
+                    else:
+                        bad.write_bytes(content)
+                    other = readme if flag == "--readme" else index
+                    before = index.read_bytes() if index.exists() else None
+                    err = io.StringIO()
+                    with (self.assertRaises(SystemExit) as caught,
+                          contextlib.redirect_stderr(err)):
+                        self.run_main(flag, str(other))
+                    self.assertEqual(caught.exception.code, 1)
+                    self.assertEqual(len(err.getvalue().splitlines()), 1)
+                    self.assertIn(str(bad), err.getvalue())
+                    self.assertNotIn("Traceback", err.getvalue())
+                    self.assertEqual(index.read_bytes() if index.exists() else None, before)

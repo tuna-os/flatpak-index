@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
@@ -88,6 +89,15 @@ def check_coverage(declaration, index):
     return errors
 
 
+def read_input(path, parse=str):
+    """Return ``parse(text of path)``, or exit 1 with one line naming the file."""
+    try:
+        return parse(path.read_text())
+    except (OSError, ValueError) as error:  # ValueError: bad JSON or bad encoding
+        print(f"cannot read {path}: {error}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("declaration", type=Path)
@@ -96,12 +106,12 @@ def main():
     args = parser.parse_args()
     if not args.readme and not args.index:
         parser.error("provide --readme and/or --index")
-    declaration = json.loads(args.declaration.read_text())
+    declaration = read_input(args.declaration, json.loads)
     errors = []
     if args.readme:
-        errors.extend(check_readme(declaration, args.readme.read_text()))
+        errors.extend(check_readme(declaration, read_input(args.readme)))
     if args.index:
-        errors.extend(check_coverage(declaration, json.loads(args.index.read_text())))
+        errors.extend(check_coverage(declaration, read_input(args.index, json.loads)))
     for error in errors:
         print(error)
     return bool(errors)
