@@ -143,7 +143,7 @@ def well_formed_images(index_data, problems):
             if (
                 not isinstance(image, dict)
                 or "Digest" not in image
-                or not isinstance(image.get("Labels") or {}, dict)
+                or not isinstance(image.get("Labels"), (dict, type(None)))
             ):
                 problems.append(
                     f"{repository}: malformed index entry: image must be an object "

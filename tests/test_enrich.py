@@ -71,12 +71,17 @@ class EnrichTests(unittest.TestCase):
             "Digest missing": [{"Name": "app/one", "Images": [{"Architecture": "amd64"}]}],
             "Labels not a dict": [{"Name": "app/one", "Images": [{**image, "Labels": ["x"]}]}],
         }
+        for value in ([], "", 0, False):
+            cases[f"Labels {value!r}"] = [
+                {"Name": "app/one", "Images": [{**image, "Labels": value}]}
+            ]
         for case, results in cases.items():
             with self.subTest(case):
                 registry = FakeRegistry()
-                updated, problems, _ = enrich_index.enrich(
-                    {"Results": results}, registry, verbose=False
-                )
+                index = {"Results": results}
+                before = json.dumps(index)
+                updated, problems, _ = enrich_index.enrich(index, registry, verbose=False)
+                self.assertEqual(json.dumps(index), before)
                 self.assertEqual(updated, 0)
                 self.assertEqual(len(problems), 1)
                 self.assertIn("malformed index entry", problems[0])
