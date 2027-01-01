@@ -266,6 +266,17 @@ class MalformedResponseTests(unittest.TestCase):
                 self.assertRaises(oci.RegistryError):
             reg._auth_header("tuna-os/demo")
 
+    def test_deeply_nested_token_response_without_a_token_is_a_registry_error(self):
+        # Some depths parse but are too deep to serialise again. Which ones
+        # depends on the stack size and Python version, so try a range.
+        for depth in range(10_000, 60_001, 5_000):
+            with self.subTest(depth=depth):
+                body = b'{"a":' * depth + b"1" + b"}" * depth
+                reg = oci.Registry("https://ghcr.io")
+                with patch.object(oci, "_curl", return_value=body), \
+                        self.assertRaises(oci.RegistryError):
+                    reg.image_labels("tuna-os/demo", "latest")
+
     def test_unusable_token_is_a_registry_error(self):
         # None of these can, or should, be sent in an Authorization header.
         for token in (

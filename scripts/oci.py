@@ -112,12 +112,13 @@ class Registry:
                 f"https://{self.host}/token"
                 f"?scope=repository:{repository}:pull&service={self.host}"
             )
-            payload = _parse_json(_curl(url), f"token response from {self.host}")
+            body = _curl(url)
+            payload = _parse_json(body, f"token response from {self.host}")
             token = payload.get("token") or payload.get("access_token")
             if not token:
                 raise RegistryError(
                     f"{self.host} refused an anonymous pull token for {repository}: "
-                    f"{json.dumps(payload)[:200]}"
+                    f"{body[:200]!r}"
                 )
             if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
                 # The token is a credential, so it is not echoed.

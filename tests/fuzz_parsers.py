@@ -172,6 +172,8 @@ RESPONSE_CORPUS = [
     b"1" * 5000,
     b"[" * 100_000,
     b'{"a":' * 100_000,
+    # Closed objects: some of these depths parse, but cannot be serialised again.
+    *(b'{"a":' * n + b"1" + b"}" * n for n in range(10_000, 50_001, 10_000)),
 ]
 
 # Valid JSON token responses whose token cannot, or should not, go into a header.
