@@ -6,7 +6,7 @@ Usage: python3 tests/fuzz_parsers.py [--iterations N] [--seed S]
 A deterministic corpus plus seeded mutations is fed to _parse_appdata,
 screenshot_count, read_oci_layout, build_image_entry, check_entry_contract, merge_entry,
 check_has_latest, check_coverage, check_readme and oci.Registry (token, manifest and
-config responses, with curl mocked). Only the documented exceptions
+config responses, with the curl subprocess mocked). Only the documented exceptions
 may escape; anything else (or any DTD / entity expansion) is a failure. Also run by
 tests/test_fuzz_parsers.py.
 """
@@ -16,8 +16,10 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import random
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -171,6 +173,21 @@ RESPONSE_CORPUS = [
     b"[" * 100_000,
     b'{"a":' * 100_000,
 ]
+
+# Valid JSON token responses whose token cannot, or should not, go into a header.
+# Byte mutation breaks the JSON instead, and JUNK is shared with other targets.
+TOKEN_CORPUS = [
+    rb'{"token": "a\u0000b"}',
+    rb'{"token": "\ud800"}',
+    rb'{"token": "\udc80"}',
+    rb'{"token": "a\r\nb"}',
+    rb'{"access_token": "a b"}',
+    rb'{"token": "\u00e9"}',
+    rb'{"token": {"a": 1}}',
+    b'{"token": "' + b"x" * 200_000 + b'"}',
+]
+# Linux's limit on the length of a single exec argument (MAX_ARG_STRLEN).
+MAX_ARG = 131_072
 
 JUNK = [None, 0, -1, 2**70, 1.5, "", "x", "app/a/b/c", [], {}, [None], {"a": 1}, True]
 XML_SNIPPETS = [b"<", b">", b"&", b"&x;", b"<!DOCTYPE a>", b"\x00", b"\xff", b"]]>", b"<!--"]
@@ -358,12 +375,28 @@ def fuzz_registry(token_body, manifest_body, config_body, by_digest=False):
     manifest_body = manifest_body.replace(CONFIG_HEX.encode(), config_hex.encode())
     reference = "sha256:" + hashlib.sha256(manifest_body).hexdigest() if by_digest else "latest"
 
-    def respond(url, headers=()):
+    def fake_curl(cmd, **_kwargs):
+        # Stands in for subprocess.run, so that the real _curl builds the command
+        # from the token; rejects the arguments that the real one would.
+        for arg in cmd:
+            raw = os.fsencode(arg)
+            if b"\0" in raw:
+                raise ValueError("embedded null byte")
+            if len(raw) >= MAX_ARG:
+                raise OSError("Argument list too long")
+            if arg.startswith("Authorization:") and not re.fullmatch(
+                r"Authorization: Bearer [!-~]+", arg
+            ):
+                raise AssertionError(f"unsafe header sent: {arg!r:.100}")
+        url = cmd[-1]
         if "/token?" in url:
-            return token_body
-        return manifest_body if "/manifests/" in url else config_body
+            body = token_body
+        else:
+            body = manifest_body if "/manifests/" in url else config_body
+        return subprocess.CompletedProcess(cmd, 0, stdout=body, stderr=b"")
 
-    with patch.object(oci, "_curl", respond):
+    # _curl retries an empty body with a backoff.
+    with patch.object(oci.subprocess, "run", fake_curl), patch.object(oci.time, "sleep"):
         try:
             labels = oci.Registry("https://ghcr.io").image_labels("tuna-os/a", reference)
         except RegistryError:
@@ -404,6 +437,9 @@ def run(iterations, seed):  # noqa: PLR0915
             responses = [json.dumps(r).encode() for r in good_responses()]
             responses[i] = body
             attempt(fuzz_registry, *responses)
+    for body in TOKEN_CORPUS:
+        responses = [json.dumps(r).encode() for r in good_responses()]
+        attempt(fuzz_registry, body, *responses[1:])
 
     for _ in range(iterations):
         kind = rng.randrange(7)

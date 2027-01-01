@@ -29,6 +29,10 @@ MANIFEST_ACCEPT = ",".join(
 FLATPAK_LABEL_PREFIX = "org.flatpak."
 APPSTREAM_LABEL_PREFIX = "org.freedesktop.appstream."
 
+# A token goes into a curl argument: printable ASCII without spaces, and well
+# under the length the kernel allows for one argument.
+TOKEN_PATTERN = re.compile(r"[!-~]{1,65536}")
+
 APPSTREAM_LABELS = (
     "org.freedesktop.appstream.appdata",
     "org.freedesktop.appstream.icon-64",
@@ -114,6 +118,11 @@ class Registry:
                 raise RegistryError(
                     f"{self.host} refused an anonymous pull token for {repository}: "
                     f"{json.dumps(payload)[:200]}"
+                )
+            if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
+                # The token is a credential, so it is not echoed.
+                raise RegistryError(
+                    f"{self.host} returned an unusable token for {repository}"
                 )
             self._tokens[repository] = token
         return f"Authorization: Bearer {self._tokens[repository]}"

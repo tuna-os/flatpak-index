@@ -266,6 +266,22 @@ class MalformedResponseTests(unittest.TestCase):
                 self.assertRaises(oci.RegistryError):
             reg._auth_header("tuna-os/demo")
 
+    def test_unusable_token_is_a_registry_error(self):
+        # None of these can, or should, be sent in an Authorization header.
+        for token in (
+            "a\0b", "\ud800", "\udc80", "a\r\nb", "a b", "caf\u00e9",
+            "x" * 200_000, 5, True, ["secret"], {"a": "secret"},
+        ):
+            for key in ("token", "access_token"):
+                with self.subTest(token=repr(token)[:40], key=key):
+                    body = json.dumps({key: token}).encode()
+                    reg = oci.Registry("https://ghcr.io")
+                    with patch.object(oci, "_curl", return_value=body) as curl, \
+                            self.assertRaisesRegex(oci.RegistryError, "unusable token") as ctx:
+                        reg.image_labels("tuna-os/demo", "latest")
+                    curl.assert_called_once()  # the token was never sent
+                    self.assertNotIn("secret", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
