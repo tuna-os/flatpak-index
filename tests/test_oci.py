@@ -45,6 +45,12 @@ class LabelFilterTests(unittest.TestCase):
         self.assertEqual(oci.filter_labels({}), {})
 
 
+class ParseJsonTests(unittest.TestCase):
+    def test_too_deeply_nested_response_is_a_registry_error(self):
+        with self.assertRaisesRegex(oci.RegistryError, "manifest is not valid JSON"):
+            oci._parse_json(b"[" * 100_000, "manifest")
+
+
 class CurlTests(unittest.TestCase):
     @patch("subprocess.run")
     def test_curl_success(self, mock_run):

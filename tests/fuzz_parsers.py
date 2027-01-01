@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Seeded, stdlib-only fuzz harness for the AppStream, OCI and catalog parsers.
+"""Seeded, stdlib-only fuzz harness for the AppStream, OCI, registry and catalog parsers.
 
 Usage: python3 tests/fuzz_parsers.py [--iterations N] [--seed S]
 
 A deterministic corpus plus seeded mutations is fed to _parse_appdata,
 screenshot_count, read_oci_layout, build_image_entry, check_entry_contract, merge_entry,
-check_has_latest, check_coverage and check_readme. Only the documented exceptions
+check_has_latest, check_coverage, check_readme and oci.Registry (token, manifest and
+config responses, with curl mocked). Only the documented exceptions
 may escape; anything else (or any DTD / entity expansion) is a failure. Also run by
 tests/test_fuzz_parsers.py.
 """
@@ -20,12 +21,14 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import catalog  # noqa: E402
+import oci  # noqa: E402
 from oci import RegistryError  # noqa: E402
 
 ALLOWED = (ValueError, RegistryError, FileNotFoundError, json.JSONDecodeError)
@@ -156,6 +159,18 @@ README = (
     "# R\n\n## Available apps\n\n- `flatpak install tuna-os org.x.A`\n"
     "- `flatpak install tuna-os org.x.B`\n\n## Other\n"
 )
+
+# Whole response bodies that mutating a good response is unlikely to produce.
+RESPONSE_CORPUS = [
+    b"",
+    b"null",
+    b"[]",
+    b"{}",
+    b"\xff",
+    b"1" * 5000,
+    b"[" * 100_000,
+    b'{"a":' * 100_000,
+]
 
 JUNK = [None, 0, -1, 2**70, 1.5, "", "x", "app/a/b/c", [], {}, [None], {"a": 1}, True]
 XML_SNIPPETS = [b"<", b">", b"&", b"&x;", b"<!DOCTYPE a>", b"\x00", b"\xff", b"]]>", b"<!--"]
@@ -326,7 +341,43 @@ def good_layout():
     return index, manifest, config
 
 
-def run(iterations, seed):
+def good_responses():
+    token = {"token": "t"}
+    manifest = {"config": {"digest": f"sha256:{CONFIG_HEX}"}}
+    config = {"config": {"Labels": {"org.flatpak.ref": "app/org.x.A/x86_64/stable"}}}
+    return token, manifest, config
+
+
+def fuzz_registry(token_body, manifest_body, config_body, by_digest=False):
+    """Feed raw response bodies to Registry.image_labels; only RegistryError may escape.
+
+    As in fuzz_layout, the placeholder config digest is relinked to the mutated
+    config, so the fuzzing reaches the parsing behind the digest check.
+    """
+    config_hex = hashlib.sha256(config_body).hexdigest()
+    manifest_body = manifest_body.replace(CONFIG_HEX.encode(), config_hex.encode())
+    reference = "sha256:" + hashlib.sha256(manifest_body).hexdigest() if by_digest else "latest"
+
+    def respond(url, headers=()):
+        if "/token?" in url:
+            return token_body
+        return manifest_body if "/manifests/" in url else config_body
+
+    with patch.object(oci, "_curl", respond):
+        try:
+            labels = oci.Registry("https://ghcr.io").image_labels("tuna-os/a", reference)
+        except RegistryError:
+            return
+        except Exception as exc:  # noqa: BLE001
+            sample = (token_body[:80], manifest_body[:80], config_body[:80])
+            raise Failure(
+                f"image_labels: {type(exc).__name__}: {exc}\n  input: {sample!r:.300}"
+            ) from exc
+    if not isinstance(labels, dict):
+        raise Failure(f"image_labels returned {labels!r:.200}")
+
+
+def run(iterations, seed):  # noqa: PLR0915
     rng = random.Random(seed)
     failures = []
 
@@ -348,9 +399,14 @@ def run(iterations, seed):
         attempt(fuzz_config, config, False)
     for index in (PUBLISH_INDEX, {}, [], None, {"Results": None}, {"Results": {}}):
         attempt(fuzz_index, copy.deepcopy(index), "tuna-os/a")
+    for body in RESPONSE_CORPUS:
+        for i in range(3):
+            responses = [json.dumps(r).encode() for r in good_responses()]
+            responses[i] = body
+            attempt(fuzz_registry, *responses)
 
     for _ in range(iterations):
-        kind = rng.randrange(6)
+        kind = rng.randrange(7)
         if kind == 0:
             data = mutate_bytes(rng, rng.choice(XML_CORPUS), XML_SNIPPETS)
             if rng.random() < 0.5:
@@ -375,6 +431,14 @@ def run(iterations, seed):
         elif kind == 4:
             index = mutate_json(copy.deepcopy(PUBLISH_INDEX), rng)
             attempt(fuzz_index, index, rng.choice(["tuna-os/a", "tuna-os/new", ""]))
+        elif kind == 5:
+            responses = [json.dumps(r).encode() for r in good_responses()]
+            i = rng.randrange(3)
+            if rng.random() < 0.5:
+                responses[i] = mutate_bytes(rng, responses[i], XML_SNIPPETS)
+            else:
+                responses[i] = json.dumps(mutate_json(good_responses()[i], rng)).encode()
+            attempt(fuzz_registry, *responses, rng.random() < 0.5)
         else:
             parts = [mutate_json(p, rng) if rng.random() < 0.5 else p for p in good_layout()]
             raw = [json.dumps(p).encode() for p in parts]

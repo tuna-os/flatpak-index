@@ -57,7 +57,7 @@ def _parse_json(body, what):
     """Parse a registry response as a JSON object, or raise RegistryError."""
     try:
         data = json.loads(body)
-    except (ValueError, UnicodeDecodeError) as error:
+    except (ValueError, RecursionError) as error:  # ValueError covers bad encoding
         raise RegistryError(f"{what} is not valid JSON: {error}") from error
     if not isinstance(data, dict):
         raise RegistryError(f"{what} is not a JSON object")
