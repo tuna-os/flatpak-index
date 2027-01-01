@@ -29,6 +29,10 @@ MANIFEST_ACCEPT = ",".join(
 FLATPAK_LABEL_PREFIX = "org.flatpak."
 APPSTREAM_LABEL_PREFIX = "org.freedesktop.appstream."
 
+# A token goes into a curl argument: printable ASCII without spaces, and well
+# under the length the kernel allows for one argument.
+TOKEN_PATTERN = re.compile(r"[!-~]{1,65536}")
+
 APPSTREAM_LABELS = (
     "org.freedesktop.appstream.appdata",
     "org.freedesktop.appstream.icon-64",
@@ -57,7 +61,7 @@ def _parse_json(body, what):
     """Parse a registry response as a JSON object, or raise RegistryError."""
     try:
         data = json.loads(body)
-    except (ValueError, UnicodeDecodeError) as error:
+    except (ValueError, RecursionError) as error:  # ValueError covers bad encoding
         raise RegistryError(f"{what} is not valid JSON: {error}") from error
     if not isinstance(data, dict):
         raise RegistryError(f"{what} is not a JSON object")
@@ -108,12 +112,18 @@ class Registry:
                 f"https://{self.host}/token"
                 f"?scope=repository:{repository}:pull&service={self.host}"
             )
-            payload = _parse_json(_curl(url), f"token response from {self.host}")
+            body = _curl(url)
+            payload = _parse_json(body, f"token response from {self.host}")
             token = payload.get("token") or payload.get("access_token")
             if not token:
                 raise RegistryError(
                     f"{self.host} refused an anonymous pull token for {repository}: "
-                    f"{json.dumps(payload)[:200]}"
+                    f"{body[:200]!r}"
+                )
+            if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
+                # The token is a credential, so it is not echoed.
+                raise RegistryError(
+                    f"{self.host} returned an unusable token for {repository}"
                 )
             self._tokens[repository] = token
         return f"Authorization: Bearer {self._tokens[repository]}"

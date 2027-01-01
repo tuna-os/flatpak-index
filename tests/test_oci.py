@@ -45,6 +45,12 @@ class LabelFilterTests(unittest.TestCase):
         self.assertEqual(oci.filter_labels({}), {})
 
 
+class ParseJsonTests(unittest.TestCase):
+    def test_too_deeply_nested_response_is_a_registry_error(self):
+        with self.assertRaisesRegex(oci.RegistryError, "manifest is not valid JSON"):
+            oci._parse_json(b"[" * 100_000, "manifest")
+
+
 class CurlTests(unittest.TestCase):
     @patch("subprocess.run")
     def test_curl_success(self, mock_run):
@@ -259,6 +265,33 @@ class MalformedResponseTests(unittest.TestCase):
         with patch.object(oci, "_curl", return_value=b"<html>"), \
                 self.assertRaises(oci.RegistryError):
             reg._auth_header("tuna-os/demo")
+
+    def test_deeply_nested_token_response_without_a_token_is_a_registry_error(self):
+        # Some depths parse but are too deep to serialise again. Which ones
+        # depends on the stack size and Python version, so try a range.
+        for depth in range(10_000, 60_001, 5_000):
+            with self.subTest(depth=depth):
+                body = b'{"a":' * depth + b"1" + b"}" * depth
+                reg = oci.Registry("https://ghcr.io")
+                with patch.object(oci, "_curl", return_value=body), \
+                        self.assertRaises(oci.RegistryError):
+                    reg.image_labels("tuna-os/demo", "latest")
+
+    def test_unusable_token_is_a_registry_error(self):
+        # None of these can, or should, be sent in an Authorization header.
+        for token in (
+            "a\0b", "\ud800", "\udc80", "a\r\nb", "a b", "caf\u00e9",
+            "x" * 200_000, 5, True, ["secret"], {"a": "secret"},
+        ):
+            for key in ("token", "access_token"):
+                with self.subTest(token=repr(token)[:40], key=key):
+                    body = json.dumps({key: token}).encode()
+                    reg = oci.Registry("https://ghcr.io")
+                    with patch.object(oci, "_curl", return_value=body) as curl, \
+                            self.assertRaisesRegex(oci.RegistryError, "unusable token") as ctx:
+                        reg.image_labels("tuna-os/demo", "latest")
+                    curl.assert_called_once()  # the token was never sent
+                    self.assertNotIn("secret", str(ctx.exception))
 
 
 if __name__ == "__main__":
