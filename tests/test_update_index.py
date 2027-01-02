@@ -505,6 +505,23 @@ class MainTests(unittest.TestCase):
             self.run_main()
         self.assertEqual(self.index_file.read_bytes(), before)
 
+    def test_write_failure_leaves_existing_index_byte_identical(self):
+        self.index_file.parent.mkdir(parents=True)
+        before = b'{"Registry":"https://ghcr.io","Results":[]}\n'
+        self.index_file.write_bytes(before)
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+
+        with mock.patch(
+            "os.replace", side_effect=OSError("simulated index write failure")
+        ) as replace, self.assertRaisesRegex(
+            OSError, "simulated index write failure"
+        ):
+            self.run_main()
+
+        replace.assert_called_once()
+        self.assertEqual(self.index_file.read_bytes(), before)
+        self.assertEqual(list(self.index_file.parent.glob(".static.*.tmp")), [])
+
     def test_cli_prints_a_one_line_error_for_a_malformed_index(self):
         self.index_file.parent.mkdir(parents=True)
         self.index_file.write_bytes(b'{"Results":[{"Name":"a/b"}]}')
