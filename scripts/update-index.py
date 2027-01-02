@@ -209,8 +209,13 @@ def write_index_atomic(path, data):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as tmp:
             tmp.write(payload)
-        with contextlib.suppress(FileNotFoundError):
-            os.chmod(tmp_name, os.stat(path).st_mode)
+        try:
+            mode = os.stat(path).st_mode
+        except FileNotFoundError:
+            umask = os.umask(0)
+            os.umask(umask)
+            mode = 0o666 & ~umask
+        os.chmod(tmp_name, mode)
         os.replace(tmp_name, path)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):

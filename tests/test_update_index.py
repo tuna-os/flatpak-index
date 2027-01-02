@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -424,6 +425,26 @@ class MainTests(unittest.TestCase):
         self.assertEqual([r["Name"] for r in index["Results"]], ["tuna-os/example"])
         self.assertEqual(index["Results"][0]["Images"][0]["Tags"], ["latest"])
         self.assertIn("appstream=yes", output)
+
+    def test_existing_index_mode_is_preserved(self):
+        self.index_file.parent.mkdir(parents=True)
+        self.index_file.write_text('{"Registry":"https://ghcr.io","Results":[]}\n')
+        self.index_file.chmod(0o640)
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+
+        self.run_main()
+
+        self.assertEqual(self.index_file.stat().st_mode & 0o777, 0o640)
+
+    def test_new_index_mode_uses_the_process_umask(self):
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+        previous_umask = os.umask(0o027)
+        try:
+            self.run_main()
+        finally:
+            os.umask(previous_umask)
+
+        self.assertEqual(self.index_file.stat().st_mode & 0o777, 0o640)
 
     def assert_tampered_blob_rejected(self, digest, tampered):
         """Overwrite the blob at a valid digest; main() must stop before using it."""
