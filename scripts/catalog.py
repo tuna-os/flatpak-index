@@ -80,7 +80,11 @@ def check_coverage(declaration, index):
                     or ref[2] != ARCHES.get(arch, arch) or not ref[3]):
                 errors.append(f"{name}: invalid or undeclared ref {'/'.join(ref)!r}")
                 continue
-            seen[name].add((ref[1], arch))
+            app_arch = (ref[1], arch)
+            if app_arch in seen[name]:
+                errors.append(f"{name}: duplicate {ref[1]} on {arch}")
+            else:
+                seen[name].add(app_arch)
     for name, (ids, archs) in apps.items():
         for app_id in sorted(ids):
             for arch in sorted(archs):
