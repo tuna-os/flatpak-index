@@ -32,10 +32,13 @@ to fail instead, so a build must ship metainfo before it is published at all.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 REQUIRED_LABELS = ("org.flatpak.ref", "org.flatpak.metadata")
@@ -197,6 +200,29 @@ def check_has_latest(index_data, repo_name):
     )
 
 
+def write_index_atomic(path, data):
+    """Write ``data`` to ``path`` atomically via a temp file + ``os.replace``."""
+    payload = json.dumps(data, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp:
+            tmp.write(payload)
+        try:
+            mode = os.stat(path).st_mode
+        except FileNotFoundError:
+            umask = os.umask(0)
+            os.umask(umask)
+            mode = 0o666 & ~umask
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp_name)
+        raise
+
+
 def build_image_entry(manifest_digest, config, tags, require_appstream):
     inner = config.get("config")
     if inner is None:
@@ -305,7 +331,7 @@ def main():
     check_has_latest(index_data, args.repo_name)
 
     index_file.parent.mkdir(parents=True, exist_ok=True)
-    index_file.write_text(json.dumps(index_data, indent=2) + "\n")
+    write_index_atomic(index_file, index_data)
 
     has_appstream = "org.freedesktop.appstream.appdata" in image_entry["Labels"]
     print(

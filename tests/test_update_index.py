@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -425,6 +426,26 @@ class MainTests(unittest.TestCase):
         self.assertEqual(index["Results"][0]["Images"][0]["Tags"], ["latest"])
         self.assertIn("appstream=yes", output)
 
+    def test_existing_index_mode_is_preserved(self):
+        self.index_file.parent.mkdir(parents=True)
+        self.index_file.write_text('{"Registry":"https://ghcr.io","Results":[]}\n')
+        self.index_file.chmod(0o640)
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+
+        self.run_main()
+
+        self.assertEqual(self.index_file.stat().st_mode & 0o777, 0o640)
+
+    def test_new_index_mode_uses_the_process_umask(self):
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+        previous_umask = os.umask(0o027)
+        try:
+            self.run_main()
+        finally:
+            os.umask(previous_umask)
+
+        self.assertEqual(self.index_file.stat().st_mode & 0o777, 0o640)
+
     def assert_tampered_blob_rejected(self, digest, tampered):
         """Overwrite the blob at a valid digest; main() must stop before using it."""
         (self.oci_dir / "blobs" / "sha256" / digest.split(":")[1]).write_bytes(tampered)
@@ -504,6 +525,23 @@ class MainTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"Results\[0\] \('a/b'\) has no Images"):
             self.run_main()
         self.assertEqual(self.index_file.read_bytes(), before)
+
+    def test_write_failure_leaves_existing_index_byte_identical(self):
+        self.index_file.parent.mkdir(parents=True)
+        before = b'{"Registry":"https://ghcr.io","Results":[]}\n'
+        self.index_file.write_bytes(before)
+        write_oci_layout(self.oci_dir, FLATPAK_LABELS)
+
+        with mock.patch(
+            "os.replace", side_effect=OSError("simulated index write failure")
+        ) as replace, self.assertRaisesRegex(
+            OSError, "simulated index write failure"
+        ):
+            self.run_main()
+
+        replace.assert_called_once()
+        self.assertEqual(self.index_file.read_bytes(), before)
+        self.assertEqual(list(self.index_file.parent.glob(".static.*.tmp")), [])
 
     def test_cli_prints_a_one_line_error_for_a_malformed_index(self):
         self.index_file.parent.mkdir(parents=True)
