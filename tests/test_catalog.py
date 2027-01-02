@@ -46,6 +46,19 @@ class CatalogTests(unittest.TestCase):
         self.index["Results"][0]["Images"].pop()
         self.assertEqual(len(check_coverage(self.declaration, self.index)), 1)
 
+    def test_duplicate_image_for_same_app_and_arch_fails(self):
+        declaration = {"apps": [{"name": "tuna-os/one",
+                                 "id": "org.example.One",
+                                 "archs": ["amd64"]}]}
+        image = {"Architecture": "amd64",
+                 "Labels": {"org.flatpak.ref": "app/org.example.One/x86_64/stable"}}
+        index = {"Results": [{"Name": "tuna-os/one", "Images": [image]}]}
+
+        self.assertEqual(check_coverage(declaration, index), [])
+        index["Results"][0]["Images"].append(copy.deepcopy(image))
+        self.assertIn("tuna-os/one: duplicate org.example.One on amd64",
+                      check_coverage(declaration, index))
+
     def test_unlisted_registry_even_empty_fails(self):
         self.index["Results"].append({"Name": "tuna-os/unknown", "Images": []})
         self.assertIn("undeclared registry", check_coverage(self.declaration, self.index)[0])
